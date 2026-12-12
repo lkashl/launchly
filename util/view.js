@@ -2,6 +2,7 @@ const sites = require('../sites');
 const path = require('path');
 const { WebContentsView, Menu, app, session } = require('electron');
 const { setupNavigationGuard, setupPermissionHandlers } = require('./csp');
+const { setupAuth } = require('./auth');
 
 // DevTools only in development builds
 const devToolsEnabled = !app.isPackaged;
@@ -13,14 +14,15 @@ function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) 
     if (!view || view.webContents.isDestroyed()) return;
 
     const bounds = mainWindow.getBounds();
-    const sidebarWidth = 67; // Width of the sidebar
+    const sidebarWidth = 62; // keep in sync with --sidebar-width (60px) in styles.css plus its 2px edge
+    const topbarHeight = 32; // keep in sync with --topbar-height in styles.css
 
     // Calculate the bounds for the view
     const viewBounds = {
         x: isFullscreen ? 0 : sidebarWidth,
-        y: isFullscreen ? 0 : 0,
+        y: isFullscreen ? 0 : topbarHeight,
         width: isFullscreen ? bounds.width : bounds.width - sidebarWidth,
-        height: isFullscreen ? bounds.height : bounds.height
+        height: isFullscreen ? bounds.height : bounds.height - topbarHeight
     };
 
     view.setBounds(viewBounds);
@@ -65,6 +67,7 @@ function createView(url, siteId, mainWindow) {
 
     // Set up navigation guards to restrict to allowed sites only
     setupNavigationGuard(view.webContents, thisSite);
+    setupAuth(view.webContents, thisSite, () => mainWindow);
 
     // Inject base transparent CSS immediately to prevent white flash
     const baseTransparentCSS = `

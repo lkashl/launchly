@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('browserAPI', {
     closeWindow: () => ipcRenderer.invoke('window-close'),
     minimizeWebviewWindow: () => ipcRenderer.invoke('window-minimize'),
     toggleMaximizeWebviewWindow: () => ipcRenderer.invoke('window-toggle-maximize'),
+    setSiteUrl: (appId, url) => ipcRenderer.invoke('set-site-url', appId, url),
     getUserConfig: () => ipcRenderer.invoke('get-user-config'),
     saveUserConfig: (config) => ipcRenderer.invoke('save-user-config', config),
     onWebviewVisibilityChanged: (callback) => ipcRenderer.on('webview-visibility-changed', (event, isVisible, appId) => callback(isVisible, appId)),

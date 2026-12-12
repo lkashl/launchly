@@ -1,3 +1,12 @@
+:root {
+    --sidebar-width: 60px;
+    --item-size: 40px;
+    --item-gap: 14px;
+    --topbar-height: 32px;
+    --accent-fallback: rgba(147, 51, 234, 0.9);
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 html,
 body {
     margin: 0;
@@ -8,544 +17,397 @@ body {
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     overflow: hidden;
     -webkit-app-region: no-drag;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
-
-/* Background overlay for app transparency - sits behind BrowserViews */
+/* Background overlay for app transparency - sits behind site views */
 .app-background-overlay {
     position: fixed;
-    left: 65px;
+    left: var(--sidebar-width);
     top: 0;
     right: 0;
     bottom: 0;
     background: rgba(0, 0, 0, 0.45);
     backdrop-filter: blur(10px);
-    /* Adjust transparency here: 0.0 = transparent, 1.0 = opaque black */
     pointer-events: none;
     z-index: 1;
 }
 
-/* Hide background overlay when in fullscreen */
 body.fullscreen .app-background-overlay {
     left: 0;
 }
 
-/* Sidebar Container */
+/* ------------------------------------------------------------------ */
+/* Sidebar                                                             */
+/* ------------------------------------------------------------------ */
 .sidebar-container {
     position: fixed;
     left: 0;
     top: 0;
     bottom: 0;
-    width: 65px;
-    background: rgba(15, 15, 25, 0.55);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    width: var(--sidebar-width);
+    box-sizing: border-box;
+    background: linear-gradient(180deg, rgba(22, 22, 34, 0.62), rgba(12, 12, 20, 0.62));
+    backdrop-filter: blur(24px) saturate(1.3);
+    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    border-right: 1px solid rgba(255, 255, 255, 0.07);
     display: flex;
     flex-direction: column;
-    align-items: center;
-    padding: 15px 0;
-    gap: 12px;
+    align-items: stretch;
+    padding: 0 0 12px;
     z-index: 10001;
     -webkit-app-region: drag;
-    box-shadow: 2px 0 20px rgba(0, 0, 0, 0.6);
+    box-shadow: 2px 0 24px rgba(0, 0, 0, 0.5);
     transition: transform 0.3s ease, opacity 0.3s ease;
     pointer-events: auto;
 }
 
-/*
- * During app reordering, make the full sidebar an HTML drop surface.
- * Without this, Windows/Electron can treat gaps between icons as native
- * window-drag regions and show the red "not allowed" drag cursor.
- */
+/* While reordering, make the whole sidebar an HTML drop surface (no native drag region) */
 .sidebar-container.reordering {
     -webkit-app-region: no-drag;
 }
 
-/* Hide sidebar when in fullscreen */
 body.fullscreen .sidebar-container {
     transform: translateX(-100%);
     opacity: 0;
     pointer-events: none;
 }
 
-.sidebar-item {
+/* Scrollable list of apps (scrollbar hidden) */
+.sidebar-list {
     position: relative;
+    flex: 1;
+    min-height: 0;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: transform 0.2s ease;
+    gap: var(--item-gap);
+    padding: 20px 0 20px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    /* Soft fade where more content is hidden (amounts set from JS) */
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent 100%);
+    /* symmetric, so icons stay centred */
+}
+
+.sidebar-list.overflowing {
     -webkit-app-region: no-drag;
 }
 
-.sidebar-item:hover {
-    transform: scale(1.1);
+.sidebar-list::-webkit-scrollbar {
+    width: 3px;
 }
 
-/* Drag and Drop States */
-.sidebar-item.dragging {
-    opacity: 0.4;
-    transform: scale(0.85) rotate(5deg);
-    cursor: grabbing;
-    transition: all 0.2s ease;
+.sidebar-list::-webkit-scrollbar-track {
+    background: transparent;
 }
 
-.sidebar-item.dragging .sidebar-icon {
-    box-shadow: 0 8px 24px rgba(255, 255, 255, 0.2);
-}
-
-.sidebar-item.drag-over {
-    transition: transform 0.15s ease;
-}
-
-.sidebar-item.drag-over.insert-before::before,
-.sidebar-item.drag-over.insert-after::before {
-    content: '';
-    position: absolute;
-    left: 50%;
-    width: 42px;
-    height: 3px;
+.sidebar-list::-webkit-scrollbar-thumb {
     border-radius: 999px;
-    background: var(--drag-insert-color, rgba(147, 51, 234, 0.95));
-    box-shadow: 0 0 12px var(--drag-insert-color, rgba(147, 51, 234, 0.7));
-    transform: translateX(-50%);
-    z-index: 20;
-    pointer-events: none;
+    background: color-mix(in srgb, var(--scroll-color, rgba(255, 255, 255, 0.6)) 55%, transparent);
 }
 
-.sidebar-item.drag-over.insert-before::before {
-    top: -7.5px;
+.sidebar-list::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-color, rgba(255, 255, 255, 0.85));
 }
 
-.sidebar-item.drag-over.insert-after::before {
-    bottom: -7.5px;
+.sidebar-item {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--item-size);
+    height: var(--item-size);
+    cursor: pointer;
+    -webkit-app-region: no-drag;
+    --theme: var(--accent-fallback);
+    --theme-soft: color-mix(in srgb, var(--theme) 35%, transparent);
+    --theme-faint: color-mix(in srgb, var(--theme) 18%, transparent);
 }
 
-/* Cursor for draggable items */
 .sidebar-item:not(.vacant) {
     cursor: grab;
 }
 
-.sidebar-item:not(.vacant):active {
-    cursor: grabbing;
-}
-
-/* Custom drag preview styling */
-.drag-preview {
-    pointer-events: none;
-}
-
-/* Item shifting animations during drag */
-.sidebar-item.shift-up {
-    transform: translateY(-57px) !important;
-    transition: transform 0.25s ease;
-}
-
-.sidebar-item.shift-down {
-    transform: translateY(57px) !important;
-    transition: transform 0.25s ease;
-}
-
-
-/* Vacant slot styling */
-.sidebar-item.vacant {
-    opacity: 0.6;
-}
-
-.sidebar-item.vacant:hover {
-    opacity: 1;
-}
-
-/* Close button for open apps */
-.close-button {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: rgba(239, 68, 68, 0.9);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 2px solid rgba(255, 255, 255, 0.3);
-    color: white;
-    font-size: 14px;
-    font-weight: bold;
-    line-height: 1;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    padding: 0;
-    z-index: 10;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-    pointer-events: auto;
-}
-
-/* Disable pointer events on buttons during drag */
-.sidebar-item.dragging .close-button,
-.sidebar-item.dragging .remove-button {
-    pointer-events: none;
-}
-
-/* Remove button (shown on hover for non-open apps) */
-.remove-button {
-    position: absolute;
-    top: -6px;
-    left: -6px;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: rgba(100, 100, 120, 0.9);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 2px solid rgba(255, 255, 255, 0.3);
-    color: white;
-    font-size: 18px;
-    font-weight: bold;
-    line-height: 1;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    padding: 0;
-    z-index: 10;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-    pointer-events: auto;
-}
-
-.remove-button:hover {
-    background: rgba(80, 80, 100, 1);
-    transform: scale(1.15);
-    box-shadow: 0 4px 12px rgba(100, 100, 120, 0.6);
-}
-
-.remove-button:active {
-    transform: scale(0.95);
-}
-
-/* Show remove button on hover for non-open apps */
-.sidebar-item:hover .remove-button {
-    display: flex;
-}
-
-/* Hide remove button when app is open (close button takes priority) */
-.sidebar-item.open .remove-button {
-    display: none;
-}
-
-.close-button:hover {
-    background: rgba(220, 38, 38, 1);
-    transform: scale(1.15);
-    box-shadow: 0 4px 12px rgba(239, 68, 68, 0.6);
-}
-
-.close-button:active {
-    transform: scale(0.95);
-}
-
-/* Show close button only for open apps */
-.sidebar-item.open .close-button {
-    display: flex;
-}
-
+/* Icon tile */
 .sidebar-icon {
-    width: 45px;
-    height: 45px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, rgba(147, 51, 234, 0.3), rgba(79, 70, 229, 0.3));
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 2px solid rgba(255, 255, 255, 0.15);
+    position: relative;
+    width: var(--item-size);
+    height: var(--item-size);
+    box-sizing: border-box;
+    border-radius: 12px;
+    background: linear-gradient(145deg, var(--theme-soft), var(--theme-faint));
+    border: 1.5px solid rgba(255, 255, 255, 0.12);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
-    transition: all 0.3s ease;
-    box-shadow: 0 4px 16px rgba(147, 51, 234, 0.25);
+    font-size: 20px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
     overflow: hidden;
-    position: relative;
-}
-
-/* Not-opened state: desaturated, reduced opacity, minimal glow */
-.sidebar-item:not(.open):not(.vacant) .sidebar-icon {
-    opacity: 0.45;
-    filter: saturate(0.25) brightness(0.7);
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
-    border-color: rgba(255, 255, 255, 0.06);
-    transition: all 0.4s ease;
-}
-
-/* Hover restores partial vibrancy for not-opened apps */
-.sidebar-item:not(.open):not(.vacant):hover .sidebar-icon {
-    opacity: 0.75;
-    filter: saturate(0.7) brightness(0.9);
-    border-color: rgba(255, 255, 255, 0.25);
-    transition: all 0.25s ease;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    transition:
+        transform 0.18s var(--ease-out),
+        opacity 0.25s ease,
+        filter 0.25s ease,
+        border-color 0.2s ease,
+        border-radius 0.2s ease,
+        box-shadow 0.2s ease;
 }
 
 .sidebar-icon img {
-    width: 70%;
-    height: 70%;
-    object-fit: contain;
     position: absolute;
     top: 50%;
     left: 50%;
+    width: 62%;
+    height: 62%;
+    object-fit: contain;
     transform: translate(-50%, -50%);
     pointer-events: none;
 }
 
-.sidebar-icon i {
-    font-size: 24px;
-    color: rgba(255, 255, 255, 0.9);
-    pointer-events: none;
+/* Not opened: muted until hovered */
+.sidebar-item:not(.open):not(.vacant) .sidebar-icon {
+    opacity: 0.5;
+    filter: saturate(0.3) brightness(0.8);
 }
 
 .sidebar-item:hover .sidebar-icon {
-    box-shadow: 0 6px 24px rgba(147, 51, 234, 0.5);
-    border-color: rgba(255, 255, 255, 0.4);
+    transform: scale(1.07);
+    border-color: rgba(255, 255, 255, 0.3);
+    border-radius: 16px;
 }
 
-/* Active state - uses CSS custom property set dynamically per app, with purple fallback */
+.sidebar-item:not(.open):not(.vacant):hover .sidebar-icon {
+    opacity: 0.85;
+    filter: saturate(0.75) brightness(0.95);
+}
+
+.sidebar-item:active .sidebar-icon {
+    transform: scale(0.95);
+}
+
+/* Active app: themed ring and glow */
 .sidebar-item.active .sidebar-icon {
-    border-color: var(--active-color, rgba(147, 51, 234, 0.9));
-    box-shadow: 0 0 20px var(--active-color, rgba(147, 51, 234, 0.7)), 0 6px 24px var(--active-color, rgba(147, 51, 234, 0.5));
+    border-color: var(--theme);
+    box-shadow: 0 0 0 1px var(--theme-soft), 0 0 18px var(--theme-soft), 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 
-/* Open (but not active) indicator bar - uses muted theme color */
+/* Left-edge pill: small for open, tall and bright for active */
 .sidebar-item.open::after {
     content: '';
     position: absolute;
-    left: -10px;
+    left: calc((var(--sidebar-width) - var(--item-size)) / -2);
     top: 50%;
+    width: 4px;
+    height: 8px;
     transform: translateY(-50%);
-    width: 5px;
-    height: 36px;
-    background: var(--muted-color, rgba(147, 51, 234, 0.35));
-    border-radius: 0 3px 3px 0;
-    box-shadow: 0 0 6px var(--muted-color, rgba(147, 51, 234, 0.2));
+    border-radius: 0 4px 4px 0;
+    background: var(--theme-soft);
+    transition: height 0.25s var(--ease-out), background 0.2s ease, box-shadow 0.2s ease;
 }
 
-/* Active (in focus) indicator bar override - uses full-saturation theme color */
-.sidebar-item.active.open::after {
-    background: var(--active-color, rgba(147, 51, 234, 0.9));
-    box-shadow: 0 0 10px var(--active-color, rgba(147, 51, 234, 0.6));
+.sidebar-item.active::after {
+    height: 28px;
+    background: var(--theme);
+    box-shadow: 0 0 10px var(--theme-soft);
 }
 
-/* Spacer to push window controls to bottom */
-.sidebar-spacer {
-    flex: 1;
-}
-
-/* Window control buttons */
-.window-controls {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: auto;
-    width: 100%;
-    align-items: center;
-    padding: 0 10px;
-    -webkit-app-region: no-drag;
-}
-
-.window-control-btn {
-    width: 45px;
-    height: 35px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    color: rgba(255, 255, 255, 0.9);
-    font-size: 16px;
+/* ------------------------------------------------------------------ */
+/* Close / remove badges                                               */
+/* ------------------------------------------------------------------ */
+.close-button,
+.remove-button {
+    position: absolute;
+    top: -4px;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.35);
+    color: white;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.2s ease;
-    -webkit-app-region: no-drag;
+    z-index: 10;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.6);
+    transition: opacity 0.15s ease, transform 0.15s var(--ease-out), background 0.15s ease;
 }
 
-.window-control-btn:hover {
-    background: rgba(255, 255, 255, 0.15);
-    border-color: rgba(255, 255, 255, 0.3);
+.close-button {
+    right: -4px;
+    background: rgba(239, 68, 68, 0.92);
 }
 
-.window-control-btn.minimize:hover {
-    background: rgba(100, 150, 255, 0.3);
-    border-color: rgba(100, 150, 255, 0.5);
+.remove-button {
+    left: -4px;
+    background: rgba(100, 100, 124, 0.95);
 }
 
-.window-control-btn.maximize:hover {
-    background: rgba(100, 255, 150, 0.3);
-    border-color: rgba(100, 255, 150, 0.5);
+/* Close for open apps, remove for unopened ones; only while hovering (and never mid-drag) */
+.sidebar-item.open:hover .close-button,
+.sidebar-item:not(.open):not(.vacant):hover .remove-button {
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
 }
 
-.window-control-btn.close:hover {
-    background: rgba(239, 68, 68, 0.8);
-    border-color: rgba(239, 68, 68, 1);
+.sidebar-container.reordering .close-button,
+.sidebar-container.reordering .remove-button {
+    opacity: 0 !important;
+    pointer-events: none !important;
 }
 
-.window-control-btn:active {
-    transform: scale(0.95);
+.close-button:hover {
+    background: rgb(220, 38, 38);
+    transform: scale(1.15) !important;
 }
 
-/* Individual app colors */
-.sidebar-icon.plex {
-    background: linear-gradient(135deg, rgba(229, 160, 13, 0.3), rgba(204, 119, 34, 0.3));
-    box-shadow: 0 4px 16px rgba(229, 160, 13, 0.25);
+.remove-button:hover {
+    background: rgb(80, 80, 104);
+    transform: scale(1.15) !important;
 }
 
-.sidebar-item:hover .sidebar-icon.plex {
-    box-shadow: 0 6px 24px rgba(229, 160, 13, 0.4);
+/* ------------------------------------------------------------------ */
+/* Drag & drop                                                         */
+/* ------------------------------------------------------------------ */
+.sidebar-item.dragging {
+    opacity: 0.35;
 }
 
-.sidebar-icon.youtube {
-    background: linear-gradient(135deg, rgba(255, 0, 0, 0.3), rgba(204, 0, 0, 0.3));
-    box-shadow: 0 4px 16px rgba(255, 0, 0, 0.25);
+.sidebar-item.dragging .sidebar-icon {
+    transform: scale(0.92);
 }
 
-.sidebar-item:hover .sidebar-icon.youtube {
-    box-shadow: 0 6px 24px rgba(255, 0, 0, 0.4);
+.drop-indicator {
+    position: absolute;
+    left: 50%;
+    width: 36px;
+    height: 3px;
+    margin-left: -18px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.6);
+    opacity: 0;
+    pointer-events: none;
+    transition: top 0.12s var(--ease-out), opacity 0.12s ease;
+    z-index: 20;
 }
 
-.sidebar-icon.youtube-music {
-    background: linear-gradient(135deg, rgba(255, 0, 0, 0.3), rgba(204, 0, 0, 0.3));
-    box-shadow: 0 4px 16px rgba(255, 0, 0, 0.25);
+.drop-indicator.visible {
+    opacity: 1;
 }
 
-.sidebar-item:hover .sidebar-icon.youtube-music {
-    box-shadow: 0 6px 24px rgba(255, 0, 0, 0.4);
+/* ------------------------------------------------------------------ */
+/* Vacant ("+") slot                                                   */
+/* ------------------------------------------------------------------ */
+.sidebar-item.vacant .sidebar-icon {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1.5px dashed rgba(255, 255, 255, 0.2);
+    box-shadow: none;
+    opacity: 0.7;
 }
 
-.sidebar-icon.netflix {
-    background: linear-gradient(135deg, rgba(229, 9, 20, 0.3), rgba(139, 0, 0, 0.3));
-    box-shadow: 0 4px 16px rgba(229, 9, 20, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.netflix {
-    box-shadow: 0 6px 24px rgba(229, 9, 20, 0.4);
-}
-
-.sidebar-icon.spotify {
-    background: linear-gradient(135deg, rgba(30, 215, 96, 0.3), rgba(21, 163, 72, 0.3));
-    box-shadow: 0 4px 16px rgba(30, 215, 96, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.spotify {
-    box-shadow: 0 6px 24px rgba(30, 215, 96, 0.4);
-}
-
-.sidebar-icon.discord {
-    background: linear-gradient(135deg, rgba(88, 101, 242, 0.3), rgba(71, 82, 196, 0.3));
-    box-shadow: 0 4px 16px rgba(88, 101, 242, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.discord {
-    box-shadow: 0 6px 24px rgba(88, 101, 242, 0.4);
-}
-
-.sidebar-icon.github {
-    background: linear-gradient(135deg, rgba(36, 41, 46, 0.5), rgba(27, 31, 35, 0.5));
-    box-shadow: 0 4px 16px rgba(36, 41, 46, 0.3);
-}
-
-.sidebar-item:hover .sidebar-icon.github {
-    box-shadow: 0 6px 24px rgba(36, 41, 46, 0.5);
-}
-
-.sidebar-icon.home-assistant {
-    background: linear-gradient(135deg, rgba(65, 155, 249, 0.3), rgba(24, 119, 242, 0.3));
-    box-shadow: 0 4px 16px rgba(65, 155, 249, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.home-assistant {
-    box-shadow: 0 6px 24px rgba(65, 155, 249, 0.4);
-}
-
-.sidebar-icon.home-assistant img {
-    width: 60%;
-    height: 60%;
-}
-
-/* Theme colors for apps without explicit icon classes */
-.sidebar-icon.chatgpt {
-    background: linear-gradient(135deg, rgba(16, 163, 127, 0.3), rgba(10, 130, 100, 0.3));
-    box-shadow: 0 4px 16px rgba(16, 163, 127, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.chatgpt {
-    box-shadow: 0 6px 24px rgba(16, 163, 127, 0.4);
-}
-
-.sidebar-icon.claude {
-    background: linear-gradient(135deg, rgba(217, 119, 87, 0.3), rgba(190, 100, 70, 0.3));
-    box-shadow: 0 4px 16px rgba(217, 119, 87, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.claude {
-    box-shadow: 0 6px 24px rgba(217, 119, 87, 0.4);
-}
-
-.sidebar-icon.whatsapp {
-    background: linear-gradient(135deg, rgba(37, 211, 102, 0.3), rgba(30, 180, 85, 0.3));
-    box-shadow: 0 4px 16px rgba(37, 211, 102, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.whatsapp {
-    box-shadow: 0 6px 24px rgba(37, 211, 102, 0.4);
-}
-
-.sidebar-icon.reddit {
-    background: linear-gradient(135deg, rgba(255, 69, 0, 0.3), rgba(220, 50, 0, 0.3));
-    box-shadow: 0 4px 16px rgba(255, 69, 0, 0.25);
-}
-
-.sidebar-item:hover .sidebar-icon.reddit {
-    box-shadow: 0 6px 24px rgba(255, 69, 0, 0.4);
-}
-
-/* Vacant icon styling */
-.vacant-icon {
-    background: linear-gradient(135deg, rgba(100, 100, 120, 0.2), rgba(80, 80, 100, 0.2)) !important;
-    border: 2px dashed rgba(255, 255, 255, 0.15) !important;
-    box-shadow: 0 4px 16px rgba(100, 100, 120, 0.15) !important;
-}
-
-.sidebar-item:hover .vacant-icon {
-    background: linear-gradient(135deg, rgba(100, 100, 120, 0.3), rgba(80, 80, 100, 0.3)) !important;
-    border-color: rgba(255, 255, 255, 0.3) !important;
-    box-shadow: 0 6px 24px rgba(100, 100, 120, 0.3) !important;
+.sidebar-item.vacant:hover .sidebar-icon {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.4);
 }
 
 .plus-icon {
-    font-size: 28px;
-    color: rgba(255, 255, 255, 0.5);
+    font-size: 26px;
     font-weight: 200;
-    transition: all 0.3s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 0;
-    width: 100%;
-    height: 100%;
-    position: absolute;
-    top: -2px;
-    left: 0;
-    transform-origin: center calc(50% + 2px);
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.6);
+    display: block;
+    margin-top: -2px;
+    transition: transform 0.25s var(--ease-out), color 0.2s ease;
 }
 
-.sidebar-item:hover .plus-icon {
-    color: rgba(255, 255, 255, 0.9);
+.sidebar-item.vacant:hover .plus-icon,
+.plus-icon.rotated {
+    color: rgba(255, 255, 255, 0.95);
 }
 
 .plus-icon.rotated {
     transform: rotate(45deg);
-    color: rgba(255, 255, 255, 0.9);
+}
+
+/* ------------------------------------------------------------------ */
+/* Top bar: drag handle + window controls                              */
+/* ------------------------------------------------------------------ */
+.topbar {
+    position: fixed;
+    top: 0;
+    left: var(--sidebar-width);
+    right: 0;
+    height: var(--topbar-height);
+    display: flex;
+    align-items: stretch;
+    background: linear-gradient(180deg, rgba(22, 22, 34, 0.62), rgba(12, 12, 20, 0.5));
+    backdrop-filter: blur(24px) saturate(1.3);
+    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    z-index: 10001;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+body.fullscreen .topbar {
+    transform: translateY(-100%);
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Empty space left of the buttons: drags the whole window (double-click maximises) */
+.topbar-drag {
+    flex: 1;
+    -webkit-app-region: drag;
+}
+
+.window-controls {
+    display: flex;
+    -webkit-app-region: no-drag;
+}
+
+.window-control-btn {
+    width: 44px;
+    height: 100%;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.75);
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+    -webkit-app-region: no-drag;
+}
+
+.window-control-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.window-control-btn.close:hover {
+    background: rgba(239, 68, 68, 0.9);
+}
+
+.window-control-btn:active {
+    filter: brightness(0.85);
 }
 
 /* Restore Menu */
@@ -607,8 +469,8 @@ body.fullscreen .sidebar-container {
 /* Loading Indicator */
 .loading-indicator {
     position: fixed;
-    left: calc(50% + 60px);
-    top: 50%;
+    left: calc(50% + var(--sidebar-width) / 2);
+    top: calc(50% + var(--topbar-height) / 2);
     transform: translate(-50%, -50%);
     display: flex;
     flex-direction: column;
@@ -627,8 +489,9 @@ body.fullscreen .sidebar-container {
 .loading-spinner {
     width: 48px;
     height: 48px;
-    border: 4px solid rgba(147, 51, 234, 0.2);
-    border-top-color: rgba(147, 51, 234, 0.8);
+    border: 4px solid color-mix(in srgb, var(--theme, rgba(147, 51, 234, 0.9)) 22%, transparent);
+    border-top-color: var(--theme, rgba(147, 51, 234, 0.9));
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--theme, rgba(147, 51, 234, 0.9)) 60%, transparent));
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
 }
@@ -648,4 +511,112 @@ body.fullscreen .sidebar-container {
     100% {
         transform: rotate(360deg);
     }
+}
+
+.restore-menu-item.danger .restore-menu-name {
+    color: rgba(252, 165, 165, 0.95);
+}
+
+.restore-menu-item.danger:hover {
+    background: rgba(239, 68, 68, 0.2);
+}
+
+/* Modal dialog (edit URL) */
+.dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10003;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-left: var(--sidebar-width);
+    background: rgba(0, 0, 0, 0.35);
+    animation: menuFadeIn 0.15s ease-out;
+    -webkit-app-region: no-drag;
+}
+
+.dialog-card {
+    width: min(440px, calc(100% - 48px));
+    box-sizing: border-box;
+    padding: 20px;
+    border-radius: 14px;
+    background: rgba(20, 20, 32, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.dialog-title {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.dialog-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+}
+
+.dialog-input:focus {
+    border-color: rgba(147, 51, 234, 0.9);
+    box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.25);
+}
+
+.dialog-hint {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    word-break: break-all;
+}
+
+.dialog-error {
+    min-height: 16px;
+    font-size: 12px;
+    color: rgb(252, 165, 165);
+}
+
+.dialog-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.dialog-btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 13px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.dialog-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.dialog-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.dialog-btn.primary {
+    background: rgba(147, 51, 234, 0.85);
+    border-color: rgba(147, 51, 234, 1);
+}
+
+.dialog-btn.primary:hover:not(:disabled) {
+    background: rgba(147, 51, 234, 1);
 }

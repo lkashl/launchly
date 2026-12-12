@@ -1,10 +1,58 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, screen } = require('electron');
 const { fadeSwitch } = require('./util/animate');
 const { IPCSubscriptions } = require('./util/ipcHandler');
 const { createView, updateViewBounds } = require('./util/view');
 const sites = require('./sites');
 
 const path = require('path');
+const fs = require('fs');
+
+// ---- Window state persistence (size, position, maximized) ----
+const DEFAULT_BOUNDS = { width: 1768, height: 820 };
+let saveStateTimer = null;
+
+function windowStatePath() {
+    return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowState() {
+    try {
+        const s = JSON.parse(fs.readFileSync(windowStatePath(), 'utf8'));
+        const bounds = { width: DEFAULT_BOUNDS.width, height: DEFAULT_BOUNDS.height };
+        if (Number.isInteger(s.width) && Number.isInteger(s.height)) {
+            bounds.width = Math.max(400, s.width);
+            bounds.height = Math.max(400, s.height);
+        }
+        // Only restore position if it is still on a connected display
+        if (Number.isInteger(s.x) && Number.isInteger(s.y)) {
+            const visible = screen.getAllDisplays().some(d => {
+                const a = d.workArea;
+                return s.x + 100 > a.x && s.x < a.x + a.width - 100 && s.y >= a.y - 10 && s.y < a.y + a.height - 100;
+            });
+            if (visible) { bounds.x = s.x; bounds.y = s.y; }
+        }
+        return { bounds, maximized: !!s.maximized };
+    } catch (e) {
+        return { bounds: { ...DEFAULT_BOUNDS }, maximized: false };
+    }
+}
+
+function saveWindowState() {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+        const maximized = mainWindow.isMaximized();
+        // getNormalBounds keeps the un-maximized size so it survives restarts
+        const b = mainWindow.getNormalBounds();
+        fs.writeFileSync(windowStatePath(), JSON.stringify({ ...b, maximized }), 'utf8');
+    } catch (e) {
+        console.error('Failed to save window state:', e);
+    }
+}
+
+function scheduleSaveWindowState() {
+    clearTimeout(saveStateTimer);
+    saveStateTimer = setTimeout(saveWindowState, 400);
+}
 
 // Stores to be shared between render and main process
 let mainWindow = null;
@@ -29,9 +77,9 @@ const context = {
 
 // Create the main electron window
 function createWindow() {
+    const saved = loadWindowState();
     const windowOptions = {
-        width: 1768,
-        height: 820,
+        ...saved.bounds,
         resizable: true,
         maximizable: true,
         fullscreenable: true,
@@ -67,6 +115,11 @@ function createWindow() {
     }
 
     mainWindow = new BrowserWindow(windowOptions);
+    if (saved.maximized) mainWindow.maximize();
+
+    mainWindow.on('resize', scheduleSaveWindowState);
+    mainWindow.on('move', scheduleSaveWindowState);
+    mainWindow.on('close', () => { clearTimeout(saveStateTimer); saveWindowState(); });
 
     mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
