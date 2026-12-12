@@ -15,14 +15,13 @@ function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) 
 
     const bounds = mainWindow.getBounds();
     const sidebarWidth = 62; // keep in sync with --sidebar-width (60px) in styles.css plus its 2px edge
-    const topbarHeight = 32; // keep in sync with --topbar-height in styles.css
 
     // Calculate the bounds for the view
     const viewBounds = {
         x: isFullscreen ? 0 : sidebarWidth,
-        y: isFullscreen ? 0 : topbarHeight,
+        y: 0,
         width: isFullscreen ? bounds.width : bounds.width - sidebarWidth,
-        height: isFullscreen ? bounds.height : bounds.height - topbarHeight
+        height: bounds.height
     };
 
     view.setBounds(viewBounds);

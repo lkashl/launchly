@@ -24,12 +24,14 @@ list.className = 'sidebar-list';
 const dropIndicator = document.createElement('div');
 dropIndicator.className = 'drop-indicator';
 
+const footer = document.createElement('div');
+footer.className = 'sidebar-footer';
+
+const dragHandle = document.createElement('div');
+dragHandle.className = 'window-drag-handle';
+dragHandle.setAttribute('aria-label', 'Drag window');
+
 const controls = document.createElement('div');
-const topbar = document.createElement('div');
-topbar.className = 'topbar';
-// Empty space to the left of the buttons is the window drag handle (-webkit-app-region: drag)
-const topbarDrag = document.createElement('div');
-topbarDrag.className = 'topbar-drag';
 controls.className = 'window-controls';
 [
     ['minimize', 'Minimize', '\u2212', () => window.browserAPI.minimizeWindow()],
@@ -44,9 +46,8 @@ controls.className = 'window-controls';
     controls.appendChild(btn);
 });
 
-topbar.append(topbarDrag, controls);
-document.body.appendChild(topbar);
-sidebar.append(list);
+footer.append(dragHandle, controls);
+sidebar.append(list, footer);
 
 // ---------------------------------------------------------------------------
 // Config helpers & persistence
