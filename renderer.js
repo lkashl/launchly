@@ -144,13 +144,26 @@ function renderSidebar() {
             });
         } else {
             // Render normal app item
-            item.innerHTML = `
-                <div class="sidebar-icon ${site.id}">
-                    <img src="${site.iconUrl}" alt="${site.name}" onerror="console.error('Failed to load icon for ${site.name}:', this.src); this.style.display='none'; this.parentElement.textContent='${site.icon || '•'}'" />
-                </div>
-                <button class="close-button" title="Close ${site.name}">×</button>
-                <button class="remove-button" title="Remove ${site.name} from sidebar">−</button>
-            `;
+            const iconDiv = document.createElement('div');
+            iconDiv.className = 'sidebar-icon';
+            iconDiv.classList.add(String(site.id).replace(/[^a-zA-Z0-9_-]/g, ''));
+            const img = document.createElement('img');
+            img.src = site.iconUrl;
+            img.alt = site.name;
+            img.addEventListener('error', () => {
+                console.error('Failed to load icon for', site.name);
+                iconDiv.textContent = site.icon || '•';
+            });
+            iconDiv.appendChild(img);
+            const closeButton = document.createElement('button');
+            closeButton.className = 'close-button';
+            closeButton.title = `Close ${site.name}`;
+            closeButton.textContent = '×';
+            const removeButton = document.createElement('button');
+            removeButton.className = 'remove-button';
+            removeButton.title = `Remove ${site.name} from sidebar`;
+            removeButton.textContent = '−';
+            item.append(iconDiv, closeButton, removeButton);
 
             const icon = item.querySelector('.sidebar-icon');
             const closeBtn = item.querySelector('.close-button');
@@ -513,10 +526,14 @@ async function showRestoreMenu(event, vacantItem) {
     removedApps.forEach(app => {
         const menuItem = document.createElement('div');
         menuItem.className = 'restore-menu-item';
-        menuItem.innerHTML = `
-            <img src="${app.iconUrl}" alt="${app.name}" class="restore-menu-icon" />
-            <span class="restore-menu-name">${app.name}</span>
-        `;
+        const menuImg = document.createElement('img');
+        menuImg.src = app.iconUrl;
+        menuImg.alt = app.name;
+        menuImg.className = 'restore-menu-icon';
+        const menuName = document.createElement('span');
+        menuName.className = 'restore-menu-name';
+        menuName.textContent = app.name;
+        menuItem.append(menuImg, menuName);
 
         menuItem.addEventListener('click', (e) => {
             e.stopPropagation();

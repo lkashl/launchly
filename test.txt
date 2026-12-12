@@ -1,0 +1,118 @@
+alias: Artis
+description: ""
+triggers:
+  - trigger: sun
+    event: sunset
+    offset: "-900"
+  - trigger: sun
+    event: sunrise
+    offset: 0
+  - trigger: state
+    entity_id:
+      - input_boolean.sleep
+  - trigger: state
+    entity_id:
+      - switch.smart_switch_2304269282395051070248e1e9c4d52b_outlet
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+  - trigger: state
+    entity_id:
+      - sensor.0xa4c1382841121069_illuminance_raw
+    enabled: false
+  - trigger: time_pattern
+    minutes: /5
+conditions: []
+actions:
+  # Shared sensor values and mode-specific bounds are defined once.
+  - variables:
+      lux: "{{ states('sensor.0xa4c1382841121069_illuminance_raw') | float(0) }}"
+      lux_clamped: "{{ ([4100, lux, 4300] | sort)[1] }}"
+      lux_factor: "{{ (lux_clamped - 4100) / (4300 - 4100) }}"
+      sun_elev: "{{ state_attr('sun.sun', 'elevation') | float(0) }}"
+      sun_max_elev: "{{ state_attr('sun.sun', 'max_elevation') | float(90) }}"
+      sun_factor: "{{ [0, [sun_elev / sun_max_elev, 1] | min] | max }}"
+      work_mode: "{{ is_state('input_boolean.work_mode', 'on') }}"
+      gaming_mode: "{{ is_state('input_boolean.gaming_mode', 'on') }}"
+
+      stands_min_pct: "{{ 100 if work_mode else 10 }}"
+      stands_max_pct: "{{ 100 if work_mode else (10 if gaming_mode else 100) }}"
+      stands_min_kelvin: 2000
+      stands_max_kelvin: 6500
+
+      upper_min_pct: "{{ 100 if work_mode else 10 }}"
+      upper_max_pct: "{{ 100 if work_mode else (10 if gaming_mode else 20) }}"
+      upper_min_kelvin: 2000
+      upper_max_kelvin: 5000
+
+      light_profiles:
+        - entity_id: light.artis_light_stands
+          min_pct: "{{ stands_min_pct }}"
+          max_pct: "{{ stands_max_pct }}"
+          min_kelvin: "{{ stands_min_kelvin }}"
+          max_kelvin: "{{ stands_max_kelvin }}"
+        - entity_id: light.upper_split_lighting
+          min_pct: "{{ upper_min_pct }}"
+          max_pct: "{{ upper_max_pct }}"
+          min_kelvin: "{{ upper_min_kelvin }}"
+          max_kelvin: "{{ upper_max_kelvin }}"
+
+  # Fixed RGB profiles exit before the shared color-temperature adjustment.
+  - choose:
+      - alias: If sleeping
+        conditions:
+          - condition: state
+            entity_id: input_boolean.sleep
+            state: "on"
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.artis_light_stands
+            data:
+              rgb_color: [255, 150, 0]
+              brightness_pct: 1
+          - action: light.turn_off
+            target:
+              entity_id: light.upper_split_lighting
+          - stop: Sleeping profile applied
+
+      - alias: If nighttime
+        conditions:
+          - condition: numeric_state
+            entity_id: sensor.daytime_remaining_percentage
+            below: 0
+        sequence:
+          - action: light.turn_on
+            target:
+              entity_id: light.artis_light_stands
+            data:
+              brightness_pct: >-
+                {{ (100 - ((100 - 10) * lux_factor)) | int }}
+              rgb_color: [255, 85, 0]
+          - action: light.turn_on
+            target:
+              entity_id: light.upper_split_lighting
+            data:
+              brightness_pct: >-
+                {{ (20 - ((20 - 1) * lux_factor)) | int }}
+              rgb_color: [180, 130, 20]
+          - stop: Nighttime profile applied
+
+  # The brightness and color-temperature logic is defined in one place.
+  - repeat:
+      for_each: "{{ light_profiles }}"
+      sequence:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ repeat.item.entity_id }}"
+          data:
+            color_temp_kelvin: >-
+              {{ (repeat.item.min_kelvin | int
+                  + (((repeat.item.max_kelvin | int) - (repeat.item.min_kelvin | int))
+                  * sun_factor)) | int }}
+            brightness_pct: >-
+              {{ (repeat.item.max_pct | int
+                  - (((repeat.item.max_pct | int) - (repeat.item.min_pct | int))
+                  * lux_factor)) | int }}
+mode: single

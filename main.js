@@ -43,7 +43,12 @@ function createWindow() {
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
-            nodeIntegration: false
+            nodeIntegration: false,
+            sandbox: true,
+            webSecurity: true,
+            allowRunningInsecureContent: false,
+            webviewTag: false,
+            devTools: !app.isPackaged
         },
     };
 
@@ -65,10 +70,12 @@ function createWindow() {
 
     mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
-    // Log console messages from main window
-    mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-        console.log(`[Main Window] ${message}`);
-    });
+    // Log console messages from main window (development only)
+    if (!app.isPackaged) {
+        mainWindow.webContents.on('console-message', (event, level, message) => {
+            console.log(`[Main Window] ${message}`);
+        });
+    }
 
     // Update view boundaries
     mainWindow.on('resize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen));
@@ -84,7 +91,7 @@ function createWindow() {
         const isDevToolsKey = input.key === 'F12' ||
             ((input.control || input.meta) && input.shift && input.key === 'I');
 
-        if (isDevToolsKey) {
+        if (isDevToolsKey && !app.isPackaged) {
             mainWindow.webContents.toggleDevTools();
             event.preventDefault();
         }
@@ -110,10 +117,36 @@ function createWindow() {
     });
 }
 
+// Only one instance, so persistent partitions are never opened concurrently
+if (!app.requestSingleInstanceLock()) {
+    app.quit();
+} else {
+    app.on('second-instance', () => {
+        if (mainWindow) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.focus();
+        }
+    });
+}
+
+// Global hardening applied to every webContents ever created
+app.on('web-contents-created', (event, contents) => {
+    contents.on('will-attach-webview', (e) => e.preventDefault());
+    // Safe default; site views replace this with their own same-site policy
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // The local UI window must never navigate away from index.html
+    contents.on('will-navigate', (e, url) => {
+        if (mainWindow && contents === mainWindow.webContents && !url.startsWith('file://')) e.preventDefault();
+    });
+});
+
 IPCSubscriptions(context)
 
 app.whenReady()
     .then(() => {
+        // Deny all permission requests on the default session (used by the local UI)
+        session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(false));
+        session.defaultSession.setPermissionCheckHandler(() => false);
         createWindow();
     });
 

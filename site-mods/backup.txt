@@ -1,0 +1,307 @@
+alias: Artis
+description: ""
+triggers:
+  - trigger: sun
+    event: sunset
+    offset: "-900"
+  - trigger: sun
+    event: sunrise
+    offset: 0
+  - trigger: state
+    entity_id:
+      - input_boolean.sleep
+  - trigger: state
+    entity_id:
+      - switch.smart_switch_2304269282395051070248e1e9c4d52b_outlet
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+  - trigger: state
+    entity_id:
+      - sensor.0xa4c1382841121069_illuminance_raw
+    enabled: false
+  - trigger: time_pattern
+    minutes: /5
+conditions: []
+actions:
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: input_boolean.sleep
+            state:
+              - "on"
+        sequence:
+          - action: light.turn_on
+            metadata: {}
+            data:
+              rgb_color:
+                - 255
+                - 150
+                - 0
+              brightness_pct: 1
+            target:
+              entity_id:
+                - light.artis_light_stands
+          - action: light.turn_off
+            metadata: {}
+            target:
+              entity_id: light.upper_split_lighting
+            data: {}
+        alias: If sleeping
+      - conditions:
+          - condition: numeric_state
+            entity_id: sensor.daytime_remaining_percentage
+            below: 0
+        sequence:
+          - action: light.turn_on
+            metadata: {}
+            target:
+              entity_id:
+                - light.artis_light_stands
+            data:
+              brightness_pct: >-
+                {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct
+                = 10 %} {% set max_pct = 100 %}
+
+                {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw')
+                | float(0) %} {# Clamp the lux value between min_lux and max_lux
+                #} {% set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+                {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+                (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+                {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+                ((max_pct - min_pct) * pct)) | int }}
+              rgb_color:
+                - 255
+                - 85
+                - 0
+          - action: light.turn_on
+            metadata: {}
+            target:
+              entity_id:
+                - light.upper_split_lighting
+            data:
+              brightness_pct: >-
+                {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct
+                = 1 %} {% set max_pct = 20 %} {% set lux =
+                states('sensor.0xa4c1382841121069_illuminance_raw') | float(0)
+                %} {# Clamp the lux value between min_lux and max_lux #} {% set
+                clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %} {#
+                Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+                (clamped_lux - min_lux) / (max_lux - min_lux) %} {# Scale
+                smoothly from max_pct down to min_pct #} {{ (max_pct - ((max_pct
+                - min_pct) * pct)) | int }}
+              rgb_color:
+                - 180
+                - 130
+                - 20
+      - conditions:
+          - condition: switch.is_on
+            target:
+              entity_id: input_boolean.work_mode
+            options:
+              behavior: any
+              for: "00:00:00"
+        sequence:
+          - action: light.turn_on
+            metadata: {}
+            target:
+              entity_id:
+                - light.artis_light_stands
+            data:
+              color_temp_kelvin: >-
+                {% from 'kelvin_rgb.jinja' import kelvin_to_rgb %}
+
+                {% set min_k = 2000 %} {% set max_k = 6500 %}
+
+                {% set elev = state_attr('sun.sun', 'elevation') | float(0) %}
+                {% set max_elev = state_attr('sun.sun', 'max_elevation') |
+                float(90) %}
+
+                {% set pct = [0, [elev / max_elev, 1] | min] | max %}
+
+                {% set target = (min_k + (max_k - min_k) * pct) | int %}
+
+                {{ target }}
+              brightness_pct: >-
+                {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct
+                = 100 %} {% set max_pct = 100 %}
+
+                {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw')
+                | float(0) %} {# Clamp the lux value between min_lux and max_lux
+                #} {% set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+                {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+                (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+                {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+                ((max_pct - min_pct) * pct)) | int }}
+          - action: light.turn_on
+            metadata: {}
+            target:
+              entity_id:
+                - light.upper_split_lighting
+            data:
+              color_temp_kelvin: >-
+                {% from 'kelvin_rgb.jinja' import kelvin_to_rgb %}
+
+                {% set min_k = 2000 %} {% set max_k = 5000 %}
+
+                {% set elev = state_attr('sun.sun', 'elevation') | float(0) %}
+                {% set max_elev = state_attr('sun.sun', 'max_elevation') |
+                float(90) %}
+
+                {% set pct = [0, [elev / max_elev, 1] | min] | max %}
+
+                {% set target = (min_k + (max_k - min_k) * pct) | int %}
+              brightness_pct: >-
+                {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct
+                = 100 %} {% set max_pct = 100 %}
+
+                {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw')
+                | float(0) %} {# Clamp the lux value between min_lux and max_lux
+                #} {% set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+                {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+                (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+                {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+                ((max_pct - min_pct) * pct)) | int }}
+      - conditions:
+          - condition: switch.is_on
+            target:
+              entity_id: input_boolean.gaming_mode
+            options:
+              behavior: any
+              for: "00:00:00"
+        sequence:
+          - action: light.turn_on
+            metadata: {}
+            target:
+              entity_id:
+                - light.artis_light_stands
+            data:
+              color_temp_kelvin: >-
+                {% from 'kelvin_rgb.jinja' import kelvin_to_rgb %}
+
+                {% set min_k = 2000 %} {% set max_k = 6500 %}
+
+                {% set elev = state_attr('sun.sun', 'elevation') | float(0) %}
+                {% set max_elev = state_attr('sun.sun', 'max_elevation') |
+                float(90) %}
+
+                {% set pct = [0, [elev / max_elev, 1] | min] | max %}
+
+                {% set target = (min_k + (max_k - min_k) * pct) | int %}
+
+                {{ target }}
+              brightness_pct: >-
+                {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct
+                = 10 %} {% set max_pct = 10 %}
+
+                {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw')
+                | float(0) %} {# Clamp the lux value between min_lux and max_lux
+                #} {% set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+                {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+                (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+                {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+                ((max_pct - min_pct) * pct)) | int }}
+          - action: light.turn_on
+            metadata: {}
+            target:
+              entity_id:
+                - light.upper_split_lighting
+            data:
+              color_temp_kelvin: >-
+                {% from 'kelvin_rgb.jinja' import kelvin_to_rgb %}
+
+                {% set min_k = 2000 %} {% set max_k = 5000 %}
+
+                {% set elev = state_attr('sun.sun', 'elevation') | float(0) %}
+                {% set max_elev = state_attr('sun.sun', 'max_elevation') |
+                float(90) %}
+
+                {% set pct = [0, [elev / max_elev, 1] | min] | max %}
+
+                {% set target = (min_k + (max_k - min_k) * pct) | int %}
+              brightness_pct: >-
+                {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct
+                = 10 %} {% set max_pct = 10 %}
+
+                {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw')
+                | float(0) %} {# Clamp the lux value between min_lux and max_lux
+                #} {% set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+                {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+                (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+                {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+                ((max_pct - min_pct) * pct)) | int }}
+    default:
+      - action: light.turn_on
+        metadata: {}
+        target:
+          entity_id:
+            - light.artis_light_stands
+        data:
+          color_temp_kelvin: >-
+            {% from 'kelvin_rgb.jinja' import kelvin_to_rgb %}
+
+            {% set min_k = 2000 %} {% set max_k = 6500 %}
+
+            {% set elev = state_attr('sun.sun', 'elevation') | float(0) %} {%
+            set max_elev = state_attr('sun.sun', 'max_elevation') | float(90) %}
+
+            {% set pct = [0, [elev / max_elev, 1] | min] | max %}
+
+            {% set target = (min_k + (max_k - min_k) * pct) | int %}
+
+            {{ target }}
+          brightness_pct: >-
+            {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct =
+            10 %} {% set max_pct = 100 %}
+
+            {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw') |
+            float(0) %} {# Clamp the lux value between min_lux and max_lux #} {%
+            set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+            {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+            (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+            {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+            ((max_pct - min_pct) * pct)) | int }}
+      - action: light.turn_on
+        metadata: {}
+        target:
+          entity_id:
+            - light.upper_split_lighting
+        data:
+          color_temp_kelvin: >-
+            {% from 'kelvin_rgb.jinja' import kelvin_to_rgb %}
+
+            {% set min_k = 2000 %} {% set max_k = 5000 %}
+
+            {% set elev = state_attr('sun.sun', 'elevation') | float(0) %} {%
+            set max_elev = state_attr('sun.sun', 'max_elevation') | float(90) %}
+
+            {% set pct = [0, [elev / max_elev, 1] | min] | max %}
+
+            {% set target = (min_k + (max_k - min_k) * pct) | int %}
+          brightness_pct: >-
+            {% set min_lux = 4100 %} {% set max_lux = 4300 %} {% set min_pct =
+            10 %} {% set max_pct = 20 %}
+
+            {% set lux = states('sensor.0xa4c1382841121069_illuminance_raw') |
+            float(0) %} {# Clamp the lux value between min_lux and max_lux #} {%
+            set clamped_lux = ([min_lux, lux, max_lux] | sort)[1] %}
+
+            {# Calculate progress ratio (0.0 to 1.0) #} {% set pct =
+            (clamped_lux - min_lux) / (max_lux - min_lux) %}
+
+            {# Scale smoothly from max_pct down to min_pct #} {{ (max_pct -
+            ((max_pct - min_pct) * pct)) | int }}
+mode: single

@@ -26,6 +26,4 @@ contextBridge.exposeInMainWorld('browserAPI', {
     setWebviewVisible: (visible) => ipcRenderer.invoke('webview-set-visible', visible),
 });
 
-contextBridge.exposeInMainWorld('electronAPI', {
-    setIgnoreMouseEvents: (ignore, options) => ipcRenderer.send('set-ignore-mouse-events', ignore, options)
-});
+

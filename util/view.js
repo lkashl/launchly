@@ -1,7 +1,10 @@
 const sites = require('../sites');
 const path = require('path');
-const { WebContentsView, Menu } = require('electron');
-const { setupNavigationGuard } = require('./csp');
+const { WebContentsView, Menu, app, session } = require('electron');
+const { setupNavigationGuard, setupPermissionHandlers } = require('./csp');
+
+// DevTools only in development builds
+const devToolsEnabled = !app.isPackaged;
 
 function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) {
     if (!mainWindow || !currentWebviewId) return;
@@ -28,14 +31,24 @@ function createView(url, siteId, mainWindow) {
     const thisSite = sites.find(site => site.id === siteId);
 
     const webPreferences = {
+        sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        nodeIntegrationInSubFrames: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+        devTools: devToolsEnabled,
         partition: `persist:${siteId}`,
         preload: path.join(__dirname, 'sitePreload.js'),
         offscreen: false
     };
 
     if (!thisSite) throw new Error('Site is not permitted')
+    // Always load the configured URL, never a caller-supplied one
+    url = thisSite.url;
+
+    setupPermissionHandlers(session.fromPartition(webPreferences.partition), thisSite);
 
     const view = new WebContentsView({
         webPreferences: webPreferences,
@@ -47,10 +60,11 @@ function createView(url, siteId, mainWindow) {
     // Disable background throttling to ensure transparency works properly
     view.webContents.setBackgroundThrottling(false);
 
-    view.webContents.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
+    // Match the real embedded Chromium version rather than a stale hardcoded one
+    view.webContents.setUserAgent(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`);
 
     // Set up navigation guards to restrict to allowed sites only
-    setupNavigationGuard(view.webContents, url);
+    setupNavigationGuard(view.webContents, thisSite);
 
     // Inject base transparent CSS immediately to prevent white flash
     const baseTransparentCSS = `
@@ -100,13 +114,14 @@ function createView(url, siteId, mainWindow) {
         const isDevToolsKey = input.key === 'F12' ||
             ((input.control || input.meta) && input.shift && input.key === 'I');
 
-        if (isDevToolsKey && !view.webContents.isDestroyed()) {
+        if (devToolsEnabled && isDevToolsKey && !view.webContents.isDestroyed()) {
             view.webContents.toggleDevTools();
             event.preventDefault();
         }
     });
 
     view.webContents.on('context-menu', (event, params) => {
+        if (!devToolsEnabled) return;
         const menu = Menu.buildFromTemplate([
             {
                 label: 'Inspect Element',
@@ -187,8 +202,12 @@ function toggleCurrentWebviewDevTools(mainWindow, currentWebviewId, webviews) {
     }
 
     // If no webview is open, toggle DevTools for the main window
-    if (!currentWebviewId) {
-        mainWindow.webContents.toggleDevTools();
+    if (!app.isPackaged) {
+        if (!currentWebviewId) {
+            mainWindow.webContents.toggleDevTools();
+            return;
+        }
+    } else {
         return;
     }
 
