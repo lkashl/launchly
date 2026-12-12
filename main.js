@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
 const { fadeSwitch } = require('./util/animate');
 const { IPCSubscriptions } = require('./util/ipcHandler');
 const { createView, updateViewBounds } = require('./util/view');
+const sites = require('./sites');
 
 const path = require('path');
 
@@ -11,6 +12,7 @@ let overlayWindow = null;
 let webviews = new Map();
 let currentWebviewId = null;
 let isFullscreen = false;
+let isQuitting = false;
 
 // Create context object to share state and functions across modules, latest passed to IPC handler and view functions
 const context = {
@@ -119,7 +121,13 @@ app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', async (event) => {
+    // Let the second quit attempt proceed after persistent storage has flushed.
+    if (isQuitting) return;
+
+    event.preventDefault();
+    isQuitting = true;
+
     // Clean up all webviews before quitting
     webviews.forEach((view, appId) => {
         try {
@@ -134,6 +142,16 @@ app.on('before-quit', () => {
 
     // Remove all IPC handlers
     ipcMain.removeAllListeners();
+
+    // Persist cookies and web storage for every site's persistent partition.
+    // Promise.allSettled ensures one failed partition cannot prevent shutdown.
+    await Promise.allSettled(sites.map(async ({ id }) => {
+        const siteSession = session.fromPartition(`persist:${id}`);
+        siteSession.flushStorageData();
+        await siteSession.cookies.flushStore();
+    }));
+
+    app.quit();
 });
 
 app.on('activate', () => {

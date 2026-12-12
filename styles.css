@@ -541,7 +541,11 @@ body.fullscreen .sidebar-container {
 
 .sidebar-item:hover .plus-icon {
     color: rgba(255, 255, 255, 0.9);
-    transform: rotate(90deg);
+}
+
+.plus-icon.rotated {
+    transform: rotate(45deg);
+    color: rgba(255, 255, 255, 0.9);
 }
 
 /* Restore Menu */

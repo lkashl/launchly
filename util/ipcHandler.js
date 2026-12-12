@@ -98,6 +98,34 @@ const IPCSubscriptions = (context) => {
         }
     });
 
+    // Toggle BrowserView visibility so DOM menus can receive mouse events
+    ipcMain.handle('webview-set-visible', (event, visible) => {
+        if (!context.mainWindow || !context.currentWebviewId) return;
+
+        const view = context.webviews.get(context.currentWebviewId);
+        if (!view || view.webContents.isDestroyed()) return;
+
+        if (visible) {
+            // Restore the BrowserView
+            if (context.mainWindow.contentView) {
+                try {
+                    context.mainWindow.contentView.addChildView(view);
+                } catch (e) {
+                    // View might already be added
+                }
+            }
+        } else {
+            // Temporarily remove the BrowserView so DOM elements can receive clicks
+            if (context.mainWindow.contentView) {
+                try {
+                    context.mainWindow.contentView.removeChildView(view);
+                } catch (e) {
+                    // View might already be removed
+                }
+            }
+        }
+    });
+
 }
 
 module.exports = {

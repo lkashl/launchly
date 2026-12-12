@@ -129,9 +129,18 @@ function renderSidebar() {
             `;
 
             const icon = item.querySelector('.sidebar-icon');
+            const plusIcon = icon.querySelector('.plus-icon');
             icon.addEventListener('click', (e) => {
                 e.stopPropagation();
-                showRestoreMenu(e, item);
+                if (currentMenuCleanup) {
+                    // Menu is open — close it directly
+                    currentMenuCleanup();
+                    // cleanup sets currentMenuCleanup to null and removes rotated class
+                } else {
+                    // Menu is closed — open it
+                    plusIcon.classList.add('rotated');
+                    showRestoreMenu(e, item);
+                }
             });
         } else {
             // Render normal app item
@@ -462,12 +471,19 @@ async function removeAppFromSidebar(appId) {
     }
 }
 
+// Module-level cleanup reference to avoid race conditions with BrowserView visibility
+let currentMenuCleanup = null;
+
 // Show restore menu with available removed apps (shows all apps with slot: null)
-function showRestoreMenu(event, vacantItem) {
-    // Remove any existing menu
-    const existingMenu = document.querySelector('.restore-menu');
-    if (existingMenu) {
-        existingMenu.remove();
+async function showRestoreMenu(event, vacantItem) {
+    // If a menu is already open, clean it up first (toggle behavior)
+    if (currentMenuCleanup) {
+        await currentMenuCleanup();
+        // currentMenuCleanup is set to null by the cleanup function
+        // Remove rotated state from plus icon
+        const plusIcon = vacantItem.querySelector('.plus-icon');
+        if (plusIcon) plusIcon.classList.remove('rotated');
+        return; // Menu was open, now closed — toggle behavior
     }
 
     // Get all apps with slot: null (removed apps)
@@ -479,6 +495,10 @@ function showRestoreMenu(event, vacantItem) {
     if (removedApps.length === 0) {
         return; // No apps to restore
     }
+
+    // Hide the BrowserView so the menu can receive mouse clicks
+    // (BrowserViews sit on a native layer above the DOM)
+    await window.browserAPI.setWebviewVisible(false);
 
     // Create menu
     const menu = document.createElement('div');
@@ -509,11 +529,25 @@ function showRestoreMenu(event, vacantItem) {
 
     document.body.appendChild(menu);
 
+    // Restore BrowserView visibility when menu is dismissed
+    const cleanup = async () => {
+        if (currentMenuCleanup !== cleanup) return; // Already cleaned up by someone else
+        currentMenuCleanup = null;
+        document.removeEventListener('click', closeMenu);
+        // Remove the menu DOM element
+        if (menu.parentNode) menu.remove();
+        // Remove rotated state from plus icon when dismissed externally
+        const plusIcon = vacantItem.querySelector('.plus-icon');
+        if (plusIcon) plusIcon.classList.remove('rotated');
+        await window.browserAPI.setWebviewVisible(true);
+    };
+    currentMenuCleanup = cleanup;
+
     // Close menu when clicking outside
     const closeMenu = (e) => {
         if (!menu.contains(e.target)) {
             menu.remove();
-            document.removeEventListener('click', closeMenu);
+            cleanup();
         }
     };
 

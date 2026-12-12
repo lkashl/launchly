@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('browserAPI', {
     onSiteChanged: (callback) => ipcRenderer.on('site-changed', (event, siteId) => callback(siteId)),
     onAppLoading: (callback) => ipcRenderer.on('app-loading', (event, appId, isLoading) => callback(appId, isLoading)),
     onAppFullscreenChange: (callback) => ipcRenderer.on('app-fullscreen-change', (event, isFullscreen) => callback(isFullscreen)),
+    setWebviewVisible: (visible) => ipcRenderer.invoke('webview-set-visible', visible),
 });
 
 contextBridge.exposeInMainWorld('electronAPI', {
