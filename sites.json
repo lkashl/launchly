@@ -70,6 +70,13 @@
         "themeColor":  "rgba(217, 119, 87, 0.9)"
     },
     {
+        "id":  "gemini",
+        "name":  "Gemini",
+        "url":  "https://gemini.google.com/",
+        "iconUrl":  "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/google-gemini.svg",
+        "themeColor":  "rgba(71, 150, 227, 0.9)"
+    },
+    {
         "themeColor":  "rgba(53, 197, 244, 0.9)",
         "url":  "http://192.168.0.46:8989/",
         "name":  "Sonarr",

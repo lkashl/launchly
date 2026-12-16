@@ -12,8 +12,27 @@ const ALLOWED_PERMISSIONS = new Set([
     'speaker-selection'
 ]);
 
+// Shared OAuth / sign-in hosts permitted for navigation and popups from any site
+const ALLOWED_AUTH_HOSTS = new Set([
+    'accounts.google.com',
+    'accounts.youtube.com',
+    'myaccount.google.com',
+    'consent.google.com',
+    'gds.google.com',
+    'oauth2.googleapis.com'
+]);
+
 function parse(url) {
     try { return new URL(url); } catch (e) { return null; }
+}
+
+/**
+ * Is `url` an allowed third-party sign-in / OAuth page (HTTPS only)?
+ */
+function isAuthUrl(url) {
+    const target = parse(url);
+    if (!target || target.protocol !== 'https:') return false;
+    return ALLOWED_AUTH_HOSTS.has(target.hostname);
 }
 
 /**
@@ -53,17 +72,18 @@ function isWebProtocol(url) {
  * Restrict navigation, redirects and popups of a webContents to a single site
  */
 function setupNavigationGuard(webContents, site) {
+    const isNavAllowed = (url) => isUrlAllowedForSite(url, site) || isAuthUrl(url);
     const block = (event, url, what) => {
         console.warn(`Blocked ${what} to unauthorized URL: ${url}`);
         event.preventDefault();
     };
 
-    // Top-level navigations and server redirects must stay on the site
+    // Top-level navigations and server redirects must stay on the site or an allowed sign-in host
     webContents.on('will-navigate', (event, url) => {
-        if (!isUrlAllowedForSite(url, site)) block(event, url, 'navigation');
+        if (!isNavAllowed(url)) block(event, url, 'navigation');
     });
     webContents.on('will-redirect', (event, url, isInPlace, isMainFrame) => {
-        if (isMainFrame && !isUrlAllowedForSite(url, site)) block(event, url, 'redirect');
+        if (isMainFrame && !isNavAllowed(url)) block(event, url, 'redirect');
     });
 
     // Sub-frames (embeds, captchas) may load third-party content, but only over web protocols
@@ -72,9 +92,9 @@ function setupNavigationGuard(webContents, site) {
         if (!isWebProtocol(event.url)) block(event, event.url, 'frame navigation');
     });
 
-    // Popups: same-site only, always sandboxed, no node/preload
+    // Popups: same-site or allowed sign-in hosts only, always sandboxed, no node/preload
     webContents.setWindowOpenHandler(({ url }) => {
-        if (!isUrlAllowedForSite(url, site)) {
+        if (url !== 'about:blank' && !isNavAllowed(url)) {
             console.warn(`Blocked window.open to unauthorized URL: ${url}`);
             return { action: 'deny' };
         }
@@ -92,8 +112,9 @@ function setupNavigationGuard(webContents, site) {
         };
     });
 
-    // Apply the same guard to popup windows that were created
+    // Apply the same guard and Chrome user-agent to popup windows that were created
     webContents.on('did-create-window', (win) => {
+        win.webContents.setUserAgent(webContents.getUserAgent());
         setupNavigationGuard(win.webContents, site);
     });
 
@@ -122,6 +143,7 @@ function setupPermissionHandlers(session, site) {
 }
 
 module.exports = {
+    isAuthUrl,
     isUrlAllowed,
     isUrlAllowedForSite,
     setupNavigationGuard,

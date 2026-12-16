@@ -1,52 +1,72 @@
-// Animation function for app switching - can be swapped with custom animations
-async function fadeSwitch(fromView, toView) {
+// Native compositor-level view glide animation.
+// Operates strictly on WebContentsView y-position (keeping width & height constant)
+// so it never blocks on the site's JS thread, never triggers layout/reflow, and
+// shows the incoming view on the very first VSync.
 
-    if (fromView && !fromView.webContents.isDestroyed()) {
-        // Fade out current view
-        const steps = 10;
-        for (let i = steps; i >= 0; i--) {
-            const opacity = i / steps;
-            try {
-                await fromView.webContents.executeJavaScript(`
-                    document.documentElement.style.opacity = '${opacity}';
-                `);
-            } catch (err) {
-                // View might be destroyed during animation
-                break;
-            }
-            await new Promise(resolve => setTimeout(resolve, 25));
-        }
-    }
+const GLIDE_DURATION_MS = 110;
+const GLIDE_DISTANCE_PX = 14;
+const TICK_MS = 8;
 
-    // Short pause between transitions
-    if (fromView && toView) await new Promise(resolve => setTimeout(resolve, 100));
+// Smoothly glides a view's Y coordinate from a subtle directional offset into targetBounds.
+// Returns a cancel() function that stops the animation immediately.
+function glideViewIn(view, targetBounds, direction = 0) {
+    if (!view || view.webContents.isDestroyed()) return () => {};
 
-    if (toView && !toView.webContents.isDestroyed()) {
-        // Set starting opacity to 0 and make visible
+    const startOffset = direction === -1 ? -GLIDE_DISTANCE_PX : GLIDE_DISTANCE_PX;
+    const startTime = performance.now();
+
+    let stopped = false;
+    let timer = null;
+
+    const applyY = (offsetY) => {
+        if (stopped || view.webContents.isDestroyed()) return;
         try {
-            await toView.webContents.executeJavaScript(`
-                document.documentElement.style.opacity = '0';
-            `);
-        } catch (err) { }
-
-        // Fade in new view
-        const steps = 10;
-        for (let i = 0; i <= steps; i++) {
-            const opacity = i / steps;
-            try {
-                await toView.webContents.executeJavaScript(`
-                    document.documentElement.style.opacity = '${opacity}';
-                `);
-            } catch (err) {
-                // View might be destroyed during animation
-                break;
-            }
-            await new Promise(resolve => setTimeout(resolve, 25));
+            view.setBounds({
+                x: targetBounds.x,
+                y: targetBounds.y + offsetY,
+                width: targetBounds.width,
+                height: targetBounds.height
+            });
+        } catch (e) {
+            stopped = true;
         }
-    }
-}
+    };
 
+    // Frame 0: move onscreen immediately (already visible on the very next VSync)
+    applyY(startOffset);
+
+    let lastOffset = startOffset;
+    const step = () => {
+        if (stopped || view.webContents.isDestroyed()) return;
+        const elapsed = performance.now() - startTime;
+        const progress = Math.min(1, elapsed / GLIDE_DURATION_MS);
+        // Ease-out cubic: brisk start, soft landing
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const offset = Math.round(startOffset * (1 - eased));
+
+        if (offset !== lastOffset) {
+            lastOffset = offset;
+            applyY(offset);
+        }
+
+        if (progress < 1) {
+            timer = setTimeout(step, TICK_MS);
+        } else {
+            stopped = true;
+            if (lastOffset !== 0) applyY(0);
+        }
+    };
+
+    timer = setTimeout(step, TICK_MS);
+
+    return () => {
+        if (stopped) return;
+        stopped = true;
+        clearTimeout(timer);
+    };
+}
 
 module.exports = {
-    fadeSwitch
-}
+    glideViewIn,
+    fadeSwitch: glideViewIn
+};

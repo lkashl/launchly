@@ -8,7 +8,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('browserAPI', {
     getSites: () => ipcRenderer.invoke('get-sites'),
     getOpenApps: () => ipcRenderer.invoke('get-open-apps'),
-    openApp: (appId, url) => ipcRenderer.invoke('webview-show', appId, url),
+    openApp: (appId, direction) => ipcRenderer.invoke('webview-show', appId, direction),
     closeApp: (appId) => ipcRenderer.invoke('webview-close', appId),
     updateUIHeight: (height) => ipcRenderer.invoke('ui-height', height),
     minimizeWindow: () => ipcRenderer.invoke('window-minimize'),

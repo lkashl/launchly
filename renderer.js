@@ -24,6 +24,9 @@ list.className = 'sidebar-list';
 const dropIndicator = document.createElement('div');
 dropIndicator.className = 'drop-indicator';
 
+const activeIndicator = document.createElement('div');
+activeIndicator.className = 'active-indicator';
+
 const footer = document.createElement('div');
 footer.className = 'sidebar-footer';
 
@@ -154,7 +157,7 @@ function render(animate = false) {
 
     const children = orderedApps().map(a => getItem(a.id)).filter(Boolean);
     if (hiddenApps().length) children.push(getVacantItem());
-    list.replaceChildren(...children, dropIndicator);
+    list.replaceChildren(...children, dropIndicator, activeIndicator);
 
     // Drop cached items of sites that no longer exist in the list (none expected, but keeps cache tidy)
     applyState();
@@ -173,6 +176,35 @@ function render(animate = false) {
     }
 }
 
+let indicatorVisible = false;
+function updateActiveIndicator(instant = false) {
+    const activeEl = currentAppId ? itemCache.get(currentAppId) : null;
+    if (!activeEl || !list.contains(activeEl)) {
+        activeIndicator.classList.remove('visible');
+        indicatorVisible = false;
+        return;
+    }
+
+    const site = sites.find(s => s.id === currentAppId);
+    const theme = (site && site.themeColor) || 'rgba(147, 51, 234, 0.9)';
+    const indicatorHeight = 28;
+    const y = activeEl.offsetTop + (activeEl.offsetHeight - indicatorHeight) / 2;
+
+    activeIndicator.style.setProperty('--theme', theme);
+
+    if (instant || !indicatorVisible) {
+        activeIndicator.classList.add('no-transition');
+        activeIndicator.style.setProperty('--indicator-y', `${y}px`);
+        void activeIndicator.offsetHeight;
+        activeIndicator.classList.remove('no-transition');
+    } else {
+        activeIndicator.style.setProperty('--indicator-y', `${y}px`);
+    }
+
+    activeIndicator.classList.add('visible');
+    indicatorVisible = true;
+}
+
 function applyState() {
     itemCache.forEach((el, id) => {
         el.classList.toggle('open', openApps.has(id));
@@ -183,6 +215,7 @@ function applyState() {
     const activeSite = sites.find(s => s.id === currentAppId);
     if (activeSite && activeSite.themeColor) sidebar.style.setProperty('--scroll-color', activeSite.themeColor);
     else sidebar.style.removeProperty('--scroll-color');
+    updateActiveIndicator();
     updateOverflow();
 }
 
@@ -221,35 +254,34 @@ async function refreshState() {
     }
 }
 
-// Serialised, last-click-wins app switching
-let wantedId = null;
-let switching = false;
+// Last-click-wins app switching (main process cancels any in-flight load/fade immediately)
+let openReqSeq = 0;
 
 async function requestOpen(id) {
     if (!id) return;
-    wantedId = id;
-    if (switching) return;
-    switching = true;
+    const prevId = currentAppId;
+    if (id === prevId && id === openedId) return;
+
+    const order = orderedApps().map(a => a.id);
+    const prevIdx = order.indexOf(prevId);
+    const nextIdx = order.indexOf(id);
+    const direction = (prevIdx !== -1 && nextIdx !== -1 && prevIdx !== nextIdx)
+        ? (nextIdx > prevIdx ? 1 : -1)
+        : 0;
+
+    const seq = ++openReqSeq;
+    // Optimistic highlight + immediate slider glide
+    currentAppId = id;
+    openApps.add(id);
+    applyState();
+
     try {
-        while (wantedId && wantedId !== openedId) {
-            const target = wantedId;
-            // Optimistic highlight so the UI responds instantly
-            currentAppId = target;
-            openApps.add(target);
-            applyState();
-            try {
-                await window.browserAPI.openApp(target);
-                openedId = target;
-            } catch (err) {
-                console.error('Failed to open app:', err);
-                break;
-            }
-        }
-    } finally {
-        wantedId = null;
-        switching = false;
+        await window.browserAPI.openApp(id, direction);
+        if (seq === openReqSeq) openedId = id;
+    } catch (err) {
+        console.error('Failed to open app:', err);
     }
-    await refreshState();
+    if (seq === openReqSeq) await refreshState();
 }
 
 async function closeApp(id) {

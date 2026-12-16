@@ -1,30 +1,113 @@
 const sites = require('../sites');
 const path = require('path');
 const { WebContentsView, Menu, app, session } = require('electron');
-const { setupNavigationGuard, setupPermissionHandlers } = require('./csp');
+const { isAuthUrl, setupNavigationGuard, setupPermissionHandlers } = require('./csp');
 const { setupAuth } = require('./auth');
+const { glideViewIn } = require('./animate');
 
 // DevTools only in development builds
 const devToolsEnabled = !app.isPackaged;
 
-function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) {
-    if (!mainWindow || !currentWebviewId) return;
+// Inactive views are parked far offscreen (with identical width/height and visible=true)
+// instead of calling setVisible(false). This prevents Chromium from evicting their GPU
+// compositor surface or firing visibilitychange storms, making switching instant (<1 frame).
+const PARK_X = 20000;
+const SIDEBAR_WIDTH = 62; // keep in sync with --sidebar-width (60px) in styles.css plus its 2px edge
 
-    const view = webviews.get(currentWebviewId);
-    if (!view || view.webContents.isDestroyed()) return;
+let switchSeq = 0;
+let cancelActiveGlide = null;
+let cancelPendingLoad = null;
+let parkedResizeTimer = null;
 
+function getActiveBounds(mainWindow, isFullscreen) {
     const bounds = mainWindow.getBounds();
-    const sidebarWidth = 62; // keep in sync with --sidebar-width (60px) in styles.css plus its 2px edge
-
-    // Calculate the bounds for the view
-    const viewBounds = {
-        x: isFullscreen ? 0 : sidebarWidth,
+    return {
+        x: isFullscreen ? 0 : SIDEBAR_WIDTH,
         y: 0,
-        width: isFullscreen ? bounds.width : bounds.width - sidebarWidth,
+        width: isFullscreen ? bounds.width : bounds.width - SIDEBAR_WIDTH,
         height: bounds.height
     };
+}
 
-    view.setBounds(viewBounds);
+function setBoundsIfChanged(view, rect) {
+    if (!view || view.webContents.isDestroyed()) return;
+    const cur = view.getBounds();
+    if (cur.x === rect.x && cur.y === rect.y && cur.width === rect.width && cur.height === rect.height) {
+        return;
+    }
+    view.setBounds(rect);
+}
+
+function parkView(view, activeBounds) {
+    if (!view || view.webContents.isDestroyed()) return;
+    setBoundsIfChanged(view, {
+        x: PARK_X,
+        y: 0,
+        width: activeBounds.width,
+        height: activeBounds.height
+    });
+}
+
+function stopGlide() {
+    if (!cancelActiveGlide) return;
+    const cancel = cancelActiveGlide;
+    cancelActiveGlide = null;
+    cancel();
+}
+
+function bringToFront(mainWindow, view) {
+    if (!mainWindow || !mainWindow.contentView || !view) return;
+    const children = mainWindow.contentView.children;
+    if (children[children.length - 1] !== view) {
+        mainWindow.contentView.addChildView(view);
+    }
+}
+
+function syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+    webviews.forEach((v, id) => {
+        if (id !== currentWebviewId && v && !v.webContents.isDestroyed()) {
+            parkView(v, activeBounds);
+        }
+    });
+}
+
+function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+
+    stopGlide();
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+
+    if (currentWebviewId) {
+        const view = webviews.get(currentWebviewId);
+        if (view && !view.webContents.isDestroyed()) {
+            setBoundsIfChanged(view, activeBounds);
+        }
+    }
+
+    // Keep parked views pre-sized to the new window dimensions once resizing settles
+    clearTimeout(parkedResizeTimer);
+    parkedResizeTimer = setTimeout(() => {
+        syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen);
+    }, 150);
+}
+
+function setActiveViewVisible(mainWindow, webviews, currentWebviewId, isFullscreen, visible) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    stopGlide();
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+
+    if (!visible) {
+        webviews.forEach((v) => parkView(v, activeBounds));
+        return;
+    }
+
+    if (!currentWebviewId) return;
+    const view = webviews.get(currentWebviewId);
+    if (!view || view.webContents.isDestroyed()) return;
+    bringToFront(mainWindow, view);
+    setBoundsIfChanged(view, activeBounds);
 }
 
 // Create the site view
@@ -78,13 +161,13 @@ function createView(url, siteId, mainWindow) {
 
     // Early injection as soon as DOM starts loading
     view.webContents.on('did-start-loading', () => {
-        if (!view.webContents.isDestroyed()) {
+        if (!view.webContents.isDestroyed() && !isAuthUrl(view.webContents.getURL())) {
             view.webContents.insertCSS(baseTransparentCSS);
         }
     });
 
     const injectMods = () => {
-        if (view.webContents.isDestroyed()) return;
+        if (view.webContents.isDestroyed() || isAuthUrl(view.webContents.getURL())) return;
         const { mods } = thisSite
 
         // Inject base transparent CSS first
@@ -140,59 +223,91 @@ function createView(url, siteId, mainWindow) {
     return { view };
 }
 
-async function openApp(appId, url, context) {
-    const { mainWindow, webviews, animateAppSwitch, isFullscreen } = context;
+async function openApp(appId, url, context, direction = 0) {
+    const { mainWindow, webviews, isFullscreen } = context;
 
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.contentView) return;
 
-    const isNew = !webviews.has(appId)
+    const isNew = !webviews.has(appId);
+    const previousId = context.currentWebviewId;
+    const previousView = previousId ? webviews.get(previousId) : null;
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
 
-    // Create webview if it doesn't exist
+    // Clicking the already-active open app is a no-op (just ensure positioned & focused)
+    if (!isNew && previousId === appId && previousView && !previousView.webContents.isDestroyed()) {
+        stopGlide();
+        bringToFront(mainWindow, previousView);
+        setBoundsIfChanged(previousView, activeBounds);
+        previousView.webContents.focus();
+        return;
+    }
+
+    const seq = ++switchSeq;
+
+    // Abort any earlier new-app load wait so switching away from a loading app is instant
+    if (cancelPendingLoad) {
+        const abort = cancelPendingLoad;
+        cancelPendingLoad = null;
+        abort();
+    }
+
+    stopGlide();
+
+    // Create webview if it doesn't exist; attach it parked offscreen with visible=true
+    // so Chromium paints & rasterizes initial frames behind the loading spinner
     if (isNew) {
         const viewData = createView(url, appId, mainWindow);
         webviews.set(appId, viewData.view);
+        mainWindow.contentView.addChildView(viewData.view);
+        parkView(viewData.view, activeBounds);
     }
 
     const view = webviews.get(appId);
-
-    const previousView = context.currentWebviewId ? webviews.get(context.currentWebviewId) : null;
     context.currentWebviewId = appId;
 
-    if (isNew && mainWindow?.webContents) {
-        mainWindow.webContents.send('app-loading', appId, true);
+    // Park the previous view offscreen immediately (keeps its GPU surface warm & opacity=1)
+    if (previousView && previousView !== view && !previousView.webContents.isDestroyed()) {
+        parkView(previousView, activeBounds);
     }
 
-    updateViewBounds(mainWindow, webviews, appId, isFullscreen);
+    if (isNew) {
+        if (mainWindow?.webContents && !mainWindow.webContents.isDestroyed()) {
+            mainWindow.webContents.send('app-loading', appId, true);
+        }
 
-    await animateAppSwitch(previousView, null)
+        await waitForViewReady(view, 10000, (abortFn) => { cancelPendingLoad = abortFn; });
+        cancelPendingLoad = null;
 
-    // Set the web contents view
-    // Remove previous view if exists
-    if (previousView && mainWindow.contentView) {
-        try {
-            mainWindow.contentView.removeChildView(previousView);
-        } catch (e) {
-            // View might already be removed
+        // If user switched to another app while this one was loading, leave it parked warm in background
+        if (seq !== switchSeq || context.currentWebviewId !== appId || !mainWindow || mainWindow.isDestroyed()) {
+            return;
+        }
+
+        if (mainWindow?.webContents && !mainWindow.webContents.isDestroyed()) {
+            mainWindow.webContents.send('app-loading', appId, false);
+        }
+
+        if (!view.webContents.isDestroyed()) {
+            const latestBounds = getActiveBounds(mainWindow, context.isFullscreen);
+            bringToFront(mainWindow, view);
+            cancelActiveGlide = glideViewIn(view, latestBounds, direction);
+            view.webContents.focus();
+        }
+    } else {
+        // Already open: surface is already GPU-warm & rasterized -> appears on the next VSync
+        if (mainWindow?.webContents && !mainWindow.webContents.isDestroyed()) {
+            mainWindow.webContents.send('app-loading', appId, false);
+        }
+
+        if (!view.webContents.isDestroyed()) {
+            bringToFront(mainWindow, view);
+            cancelActiveGlide = glideViewIn(view, activeBounds, direction);
+            view.webContents.focus();
         }
     }
 
-    // Add the new view
-    if (mainWindow.contentView) {
-        mainWindow.contentView.addChildView(view);
-    }
-
-    if (isNew) await waitForViewReady(view);
-
-    // Notify that app is done loading (after animation completes)
-    if (isNew && mainWindow?.webContents) {
-        mainWindow.webContents.send('app-loading', appId, false);
-    }
-
-    if (!isNew) await animateAppSwitch(null, view)
-
-    // Notify main window about visibility change
-    if (mainWindow?.webContents) {
-        mainWindow.webContents.send('webview-visibility-changed', true, appId);
+    // Notify main window about state change
+    if (mainWindow?.webContents && !mainWindow.webContents.isDestroyed()) {
         mainWindow.webContents.send('site-changed', appId);
     }
 }
@@ -227,16 +342,23 @@ function closeApp(appId, context) {
     const view = webviews.get(appId);
     if (!view) return;
 
-    // If this is the currently displayed webview, remove it from display
     if (context.currentWebviewId === appId) {
-        if (view && mainWindow.contentView) {
-            try {
-                mainWindow.contentView.removeChildView(view);
-            } catch (e) {
-                // View might already be removed
-            }
-        }
+        stopGlide();
         context.currentWebviewId = null;
+        if (cancelPendingLoad) {
+            const abort = cancelPendingLoad;
+            cancelPendingLoad = null;
+            abort();
+        }
+    }
+
+    // Always detach from contentView (all open views remain attached while parked)
+    if (view && mainWindow.contentView) {
+        try {
+            mainWindow.contentView.removeChildView(view);
+        } catch (e) {
+            // View might already be removed
+        }
     }
 
     // Remove all event listeners before destroying
@@ -256,27 +378,40 @@ function closeApp(appId, context) {
     }
 }
 
-// Wait for a view to be fully loaded and ready
-async function waitForViewReady(view, timeoutMs = 10000) {
+// Wait for a view to be fully loaded and ready (cancellable if user switches away)
+async function waitForViewReady(view, timeoutMs = 10000, registerCancel) {
     if (!view || view.webContents.isDestroyed()) return;
 
     // If already loaded, return immediately
     if (!view.webContents.isLoading()) {
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise(resolve => setTimeout(resolve, 60));
         return;
     }
 
     return new Promise((resolve) => {
-        const timeout = setTimeout(() => {
+        let done = false;
+        let settleTimer = null;
+
+        const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timeout);
+            clearTimeout(settleTimer);
+            if (!view.webContents.isDestroyed()) {
+                view.webContents.removeListener('did-finish-load', onLoad);
+            }
             resolve();
-        }, timeoutMs);
+        };
+
+        const timeout = setTimeout(finish, timeoutMs);
 
         const onLoad = () => {
             clearTimeout(timeout);
-            // Give it a small delay to ensure rendering is complete
-            setTimeout(() => resolve(), 100);
+            // Give it a tiny moment to finish initial paint
+            settleTimer = setTimeout(finish, 60);
         };
 
+        if (registerCancel) registerCancel(finish);
         view.webContents.once('did-finish-load', onLoad);
     });
 }
@@ -287,5 +422,6 @@ module.exports = {
     toggleCurrentWebviewDevTools,
     waitForViewReady,
     createView,
-    updateViewBounds
+    updateViewBounds,
+    setActiveViewVisible
 }

@@ -3,7 +3,7 @@
 // Every handler validates the sender: UI channels only accept the local UI frame, site channels only accept the main frame of the current site view.
 
 const { ipcMain, app } = require('electron');
-const { openApp, closeApp, updateViewBounds } = require('./view');
+const { openApp, closeApp, updateViewBounds, setActiveViewVisible } = require('./view');
 const sites = require('../sites');
 const fs = require('fs');
 const path = require('path');
@@ -90,7 +90,6 @@ const IPCSubscriptions = (context) => {
     const legacyConfigPath = path.join(__dirname, '..', 'user-config.json');
 
     // Expose site list to renderer (sanitized - no mods/functions)
-    let openChain = Promise.resolve();
 
     // ---- Config persistence helpers ----
     const readConfig = () => {
@@ -107,18 +106,27 @@ const IPCSubscriptions = (context) => {
         }
     };
 
+    let writeChain = Promise.resolve();
     const writeConfig = (clean) => {
-        fs.mkdirSync(path.dirname(configPath), { recursive: true });
-        // Atomic write: never leave a truncated config behind if the app dies mid-save
+        const payload = JSON.stringify(clean, null, 2);
         const tmp = `${configPath}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(clean, null, 2), 'utf8');
-        fs.renameSync(tmp, configPath);
+        writeChain = writeChain
+            .catch(() => {})
+            .then(async () => {
+                await fs.promises.mkdir(path.dirname(configPath), { recursive: true });
+                // Atomic write: never leave a truncated config behind if the app dies mid-save
+                await fs.promises.writeFile(tmp, payload, 'utf8');
+                await fs.promises.rename(tmp, configPath);
+            });
+        return writeChain;
     };
 
     // Apply user URL overrides onto the live site list (navigation guard and views read site.url)
+    let cachedUrls = {};
     const applyUrlOverrides = (urls) => {
+        cachedUrls = { ...(urls || {}) };
         sites.forEach(site => {
-            site.url = (urls && urls[site.id]) || site.defaultUrl;
+            site.url = cachedUrls[site.id] || site.defaultUrl;
         });
     };
     applyUrlOverrides(readConfig().urls);
@@ -135,7 +143,7 @@ const IPCSubscriptions = (context) => {
     });
 
     // Change (or reset, with null/empty) a site's URL. Closes the site's view so it reloads at the new address.
-    uiHandle('set-site-url', (event, appId, rawUrl) => {
+    uiHandle('set-site-url', async (event, appId, rawUrl) => {
         const site = typeof appId === 'string' && sites.find(s => s.id === appId);
         if (!site) return { success: false, error: 'Unknown app' };
 
@@ -147,7 +155,7 @@ const IPCSubscriptions = (context) => {
             const current = readConfig();
             if (url && url !== site.defaultUrl) current.urls[site.id] = url;
             else delete current.urls[site.id];
-            writeConfig(current);
+            await writeConfig(current);
             applyUrlOverrides(current.urls);
         } catch (error) {
             console.error('Error saving URL:', error);
@@ -163,16 +171,15 @@ const IPCSubscriptions = (context) => {
         currentAppId: context.currentWebviewId
     }));
 
-    uiHandle('webview-show', (event, appId) => {
+    uiHandle('webview-show', (event, appId, direction) => {
         if (typeof appId !== 'string') return;
         const site = sites.find(s => s.id === appId);
         if (!site) return;
+        const dir = direction === 1 ? 1 : direction === -1 ? -1 : 0;
         // The URL always comes from the trusted site list, never from the renderer.
-        // Switches are serialised so rapid clicks can't interleave view animations.
-        openChain = openChain
-            .then(() => openApp(site.id, site.url, context))
+        // openApp cancels any in-flight switch/load wait internally so switching is instant.
+        return openApp(site.id, site.url, context, dir)
             .catch(err => console.error('openApp failed:', err));
-        return openChain;
     });
 
     uiHandle('webview-close', (event, appId) => {
@@ -212,13 +219,14 @@ const IPCSubscriptions = (context) => {
 
     uiHandle('get-user-config', () => readConfig());
 
-    uiHandle('save-user-config', (event, config) => {
+    uiHandle('save-user-config', async (event, config) => {
         const clean = sanitizeConfig(config);
         if (!clean) return { success: false, error: 'Invalid config' };
         try {
-            // URL overrides are only changed through 'set-site-url'; keep whatever is stored
-            clean.urls = readConfig().urls;
-            writeConfig(clean);
+            // URL overrides are only changed through 'set-site-url'; keep the in-memory map
+            // so switching apps never blocks the main process with synchronous disk I/O
+            clean.urls = { ...cachedUrls };
+            await writeConfig(clean);
             return { success: true };
         } catch (error) {
             console.error('Error saving user config:', error);
@@ -226,19 +234,15 @@ const IPCSubscriptions = (context) => {
         }
     });
 
-    // Toggle BrowserView visibility so DOM menus can receive mouse events
+    // Park/unpark WebContentsView so DOM menus can receive mouse events without evicting GPU surfaces
     uiHandle('webview-set-visible', (event, visible) => {
-        if (!context.mainWindow || !context.currentWebviewId) return;
-
-        const view = context.webviews.get(context.currentWebviewId);
-        if (!view || view.webContents.isDestroyed() || !context.mainWindow.contentView) return;
-
-        try {
-            if (visible) context.mainWindow.contentView.addChildView(view);
-            else context.mainWindow.contentView.removeChildView(view);
-        } catch (e) {
-            // View might already be in the requested state
-        }
+        setActiveViewVisible(
+            context.mainWindow,
+            context.webviews,
+            context.currentWebviewId,
+            context.isFullscreen,
+            !!visible
+        );
     });
 };
 
