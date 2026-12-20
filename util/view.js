@@ -3,7 +3,7 @@ const path = require('path');
 const { WebContentsView, Menu, app, session } = require('electron');
 const { isAuthUrl, setupNavigationGuard, setupPermissionHandlers } = require('./csp');
 const { setupAuth } = require('./auth');
-const { glideViewIn } = require('./animate');
+const { glideViewIn, glideViewX } = require('./animate');
 
 // DevTools only in development builds
 const devToolsEnabled = !app.isPackaged;
@@ -12,17 +12,17 @@ const devToolsEnabled = !app.isPackaged;
 // instead of calling setVisible(false). This prevents Chromium from evicting their GPU
 // compositor surface or firing visibilitychange storms, making switching instant (<1 frame).
 const PARK_X = 20000;
-const SIDEBAR_WIDTH = 62; // keep in sync with --sidebar-width (60px) in styles.css plus its 2px edge
+const SIDEBAR_WIDTH = 66; // keep in sync with --sidebar-width (64px) in styles.css plus its 2px edge
 
 let switchSeq = 0;
 let cancelActiveGlide = null;
 let cancelPendingLoad = null;
 let parkedResizeTimer = null;
 
-function getActiveBounds(mainWindow, isFullscreen) {
+function getActiveBounds(mainWindow, isFullscreen, sidebarSide = 'left') {
     const bounds = mainWindow.getBounds();
     return {
-        x: isFullscreen ? 0 : SIDEBAR_WIDTH,
+        x: isFullscreen ? 0 : (sidebarSide === 'right' ? 0 : SIDEBAR_WIDTH),
         y: 0,
         width: isFullscreen ? bounds.width : bounds.width - SIDEBAR_WIDTH,
         height: bounds.height
@@ -63,9 +63,9 @@ function bringToFront(mainWindow, view) {
     }
 }
 
-function syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen) {
+function syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide = 'left') {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen, sidebarSide);
     webviews.forEach((v, id) => {
         if (id !== currentWebviewId && v && !v.webContents.isDestroyed()) {
             parkView(v, activeBounds);
@@ -73,11 +73,11 @@ function syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen) 
     });
 }
 
-function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) {
+function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide = 'left') {
     if (!mainWindow || mainWindow.isDestroyed()) return;
 
     stopGlide();
-    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen, sidebarSide);
 
     if (currentWebviewId) {
         const view = webviews.get(currentWebviewId);
@@ -89,14 +89,31 @@ function updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen) 
     // Keep parked views pre-sized to the new window dimensions once resizing settles
     clearTimeout(parkedResizeTimer);
     parkedResizeTimer = setTimeout(() => {
-        syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen);
+        syncParkedBounds(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide);
     }, 150);
 }
 
-function setActiveViewVisible(mainWindow, webviews, currentWebviewId, isFullscreen, visible) {
+function animateSidebarSwitch(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide = 'left') {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+
+    stopGlide();
+    if (isFullscreen || !currentWebviewId) return;
+
+    const view = webviews.get(currentWebviewId);
+    if (!view || view.webContents.isDestroyed()) return;
+
+    // Don't glide if the view is currently parked offscreen (e.g. while a menu/dialog is open)
+    const cur = view.getBounds();
+    if (cur.x >= PARK_X / 2) return;
+
+    const targetBounds = getActiveBounds(mainWindow, isFullscreen, sidebarSide);
+    cancelActiveGlide = glideViewX(view, targetBounds);
+}
+
+function setActiveViewVisible(mainWindow, webviews, currentWebviewId, isFullscreen, visible, sidebarSide = 'left') {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     stopGlide();
-    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen, sidebarSide);
 
     if (!visible) {
         webviews.forEach((v) => parkView(v, activeBounds));
@@ -108,6 +125,34 @@ function setActiveViewVisible(mainWindow, webviews, currentWebviewId, isFullscre
     if (!view || view.webContents.isDestroyed()) return;
     bringToFront(mainWindow, view);
     setBoundsIfChanged(view, activeBounds);
+}
+
+const DEV_CHROME_UA_FALLBACK = () => {
+    const platform = process.platform === 'darwin'
+        ? 'Macintosh; Intel Mac OS X 10_15_7'
+        : process.platform === 'linux'
+            ? 'X11; Linux x86_64'
+            : 'Windows NT 10.0; Win64; x64';
+    const chromeMajor = (process.versions.chrome || '').split('.')[0];
+    const chromeVersion = chromeMajor ? `${chromeMajor}.0.0.0` : process.versions.chrome;
+    return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion} Safari/537.36`;
+};
+
+// Build a reduced Chrome User-Agent matching desktop Chrome (<major>.0.0.0) without app/Electron tokens.
+function getChromeUserAgent() {
+    const base = app.userAgentFallback || '';
+    const chromeMajor = (process.versions.chrome || '').split('.')[0];
+    const chromeVersion = chromeMajor ? `${chromeMajor}.0.0.0` : process.versions.chrome;
+
+    if (base && /AppleWebKit\/\S+/.test(base) && /Chrome\/\S+/.test(base)) {
+        return base
+            .replace(/\s+Electron\/\S+/g, '')
+            .replace(/\(KHTML, like Gecko\)\s+.*?\bChrome\/\S+/, `(KHTML, like Gecko) Chrome/${chromeVersion}`)
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+    }
+
+    return DEV_CHROME_UA_FALLBACK();
 }
 
 // Create the site view
@@ -132,7 +177,10 @@ function createView(url, siteId, mainWindow) {
     // Always load the configured URL, never a caller-supplied one
     url = thisSite.url;
 
-    setupPermissionHandlers(session.fromPartition(webPreferences.partition), thisSite);
+    const chromeUserAgent = getChromeUserAgent();
+    const siteSession = session.fromPartition(webPreferences.partition);
+    siteSession.setUserAgent(chromeUserAgent);
+    setupPermissionHandlers(siteSession, thisSite);
 
     const view = new WebContentsView({
         webPreferences: webPreferences,
@@ -144,8 +192,8 @@ function createView(url, siteId, mainWindow) {
     // Disable background throttling to ensure transparency works properly
     view.webContents.setBackgroundThrottling(false);
 
-    // Match the real embedded Chromium version rather than a stale hardcoded one
-    view.webContents.setUserAgent(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`);
+    // Match the real embedded Chromium major version without app/Electron tokens
+    view.webContents.setUserAgent(chromeUserAgent);
 
     // Set up navigation guards to restrict to allowed sites only
     setupNavigationGuard(view.webContents, thisSite);
@@ -231,7 +279,7 @@ async function openApp(appId, url, context, direction = 0) {
     const isNew = !webviews.has(appId);
     const previousId = context.currentWebviewId;
     const previousView = previousId ? webviews.get(previousId) : null;
-    const activeBounds = getActiveBounds(mainWindow, isFullscreen);
+    const activeBounds = getActiveBounds(mainWindow, isFullscreen, context.sidebarSide);
 
     // Clicking the already-active open app is a no-op (just ensure positioned & focused)
     if (!isNew && previousId === appId && previousView && !previousView.webContents.isDestroyed()) {
@@ -288,7 +336,7 @@ async function openApp(appId, url, context, direction = 0) {
         }
 
         if (!view.webContents.isDestroyed()) {
-            const latestBounds = getActiveBounds(mainWindow, context.isFullscreen);
+            const latestBounds = getActiveBounds(mainWindow, context.isFullscreen, context.sidebarSide);
             bringToFront(mainWindow, view);
             cancelActiveGlide = glideViewIn(view, latestBounds, direction);
             view.webContents.focus();
@@ -423,5 +471,7 @@ module.exports = {
     waitForViewReady,
     createView,
     updateViewBounds,
-    setActiveViewVisible
+    animateSidebarSwitch,
+    setActiveViewVisible,
+    getChromeUserAgent
 }

@@ -1,4 +1,4 @@
-# Launchly
+# App pad
 
 This is a very early release of an app launcher for PWA's featuring transparency and user submitted CSS mods
 
@@ -18,7 +18,7 @@ This app uses electron and electron forge for packaging. Context isolation is en
 The `sites.json` file is unpacked from the application bundle and can be customized. After installation, you can find it at:
 
 - **Windows**: `resources/app.asar.unpacked/sites.json` (in the installation directory)
-- **macOS**: `Launchly.app/Contents/Resources/app.asar.unpacked/sites.json`
+- **macOS**: `App pad.app/Contents/Resources/app.asar.unpacked/sites.json`
 - **Linux**: `resources/app.asar.unpacked/sites.json` (in the installation directory)
 
 Edit this file to remove or modify sites. Each site entry should include:

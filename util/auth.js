@@ -65,6 +65,7 @@ function promptCredentials(parent, info) {
             show: false,
             autoHideMenuBar: true,
             title: 'Sign in',
+            icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
             backgroundColor: '#14141f',
             webPreferences: {
                 preload: path.join(__dirname, 'authPreload.js'),

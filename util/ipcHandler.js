@@ -3,7 +3,7 @@
 // Every handler validates the sender: UI channels only accept the local UI frame, site channels only accept the main frame of the current site view.
 
 const { ipcMain, app } = require('electron');
-const { openApp, closeApp, updateViewBounds, setActiveViewVisible } = require('./view');
+const { openApp, closeApp, updateViewBounds, animateSidebarSwitch, setActiveViewVisible } = require('./view');
 const sites = require('../sites');
 const fs = require('fs');
 const path = require('path');
@@ -11,7 +11,7 @@ const { pathToFileURL } = require('url');
 
 const UI_URL = pathToFileURL(path.join(__dirname, '..', 'index.html')).href;
 
-const DEFAULT_CONFIG = { apps: [], lastApp: null, urls: {} };
+const DEFAULT_CONFIG = { apps: [], lastApp: null, urls: {}, sidebarSide: 'left' };
 const MAX_CONFIG_BYTES = 64 * 1024;
 
 // Normalise a user-entered URL. Returns the normalised href or null if unacceptable.
@@ -53,7 +53,8 @@ function sanitizeConfig(config) {
             if (url) urls[id] = url;
         }
     }
-    return { apps, lastApp, urls };
+    const sidebarSide = config.sidebarSide === 'right' ? 'right' : 'left';
+    return { apps, lastApp, urls, sidebarSide };
 }
 
 const IPCSubscriptions = (context) => {
@@ -129,7 +130,9 @@ const IPCSubscriptions = (context) => {
             site.url = cachedUrls[site.id] || site.defaultUrl;
         });
     };
-    applyUrlOverrides(readConfig().urls);
+    const initialConfig = readConfig();
+    applyUrlOverrides(initialConfig.urls);
+    context.sidebarSide = initialConfig.sidebarSide;
 
     uiHandle('get-sites', () => {
         return sites.map(site => ({
@@ -192,7 +195,7 @@ const IPCSubscriptions = (context) => {
         if (!isFromCurrentSite(event) || typeof fullscreenState !== 'boolean') return;
         context.isFullscreen = fullscreenState;
 
-        updateViewBounds(context.mainWindow, context.webviews, context.currentWebviewId, context.isFullscreen);
+        updateViewBounds(context.mainWindow, context.webviews, context.currentWebviewId, context.isFullscreen, context.sidebarSide);
 
         if (context.mainWindow && !context.mainWindow.isDestroyed()) {
             context.mainWindow.webContents.send('app-fullscreen-change', fullscreenState);
@@ -214,7 +217,21 @@ const IPCSubscriptions = (context) => {
     });
 
     uiHandle('ui-height', () => {
-        updateViewBounds(context.mainWindow, context.webviews, context.currentWebviewId, context.isFullscreen);
+        updateViewBounds(context.mainWindow, context.webviews, context.currentWebviewId, context.isFullscreen, context.sidebarSide);
+    });
+
+    uiHandle('sidebar-side-change', (event, side) => {
+        const nextSide = side === 'right' ? 'right' : 'left';
+        if (context.sidebarSide === nextSide) return { side: nextSide };
+        context.sidebarSide = nextSide;
+        animateSidebarSwitch(
+            context.mainWindow,
+            context.webviews,
+            context.currentWebviewId,
+            context.isFullscreen,
+            context.sidebarSide
+        );
+        return { side: nextSide };
     });
 
     uiHandle('get-user-config', () => readConfig());
@@ -241,7 +258,8 @@ const IPCSubscriptions = (context) => {
             context.webviews,
             context.currentWebviewId,
             context.isFullscreen,
-            !!visible
+            !!visible,
+            context.sidebarSide
         );
     });
 };

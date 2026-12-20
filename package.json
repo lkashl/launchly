@@ -1,5 +1,5 @@
 {
-  "name": "launchly",
+  "name": "app-pad",
   "version": "0.0.4",
   "description": "Minimal launcher for web apps with mod support",
   "main": "main.js",
@@ -21,9 +21,9 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.kash.launchly",
-    "productName": "Launchly",
-    "executableName": "launchly",
+    "appId": "com.kash.apppad",
+    "productName": "App pad",
+    "executableName": "app-pad",
     "asar": true,
     "afterPack": "build/afterPack.js",
     "afterAllArtifactBuild": "build/afterAllArtifactBuild.js",
@@ -38,6 +38,7 @@
       "!node_modules/.cache"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -54,6 +55,7 @@
       ]
     },
     "mac": {
+      "icon": "build/icon.icns",
       "target": [
         "zip",
         "dmg"
@@ -61,6 +63,7 @@
       "category": "public.app-category.utilities"
     },
     "linux": {
+      "icon": "build/icon.png",
       "target": [
         "deb",
         "rpm",

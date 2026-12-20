@@ -1,5 +1,5 @@
 :root {
-    --sidebar-width: 60px;
+    --sidebar-width: 64px;
     --item-size: 40px;
     --item-gap: 14px;
     --accent-fallback: rgba(147, 51, 234, 0.9);
@@ -25,16 +25,24 @@ body {
     position: fixed;
     left: var(--sidebar-width);
     top: 0;
-    right: 0;
+    width: calc(100% - var(--sidebar-width));
     bottom: 0;
     background: rgba(0, 0, 0, 0.45);
     backdrop-filter: blur(10px);
     pointer-events: none;
     z-index: 1;
+    transition: transform 0.24s cubic-bezier(0.65, 0, 0.35, 1);
+    will-change: transform;
+}
+
+body.sidebar-right .app-background-overlay {
+    transform: translateX(calc(-1 * var(--sidebar-width)));
 }
 
 body.fullscreen .app-background-overlay {
     left: 0;
+    width: 100%;
+    transform: none;
 }
 
 /* ------------------------------------------------------------------ */
@@ -68,10 +76,22 @@ body.fullscreen .app-background-overlay {
     -webkit-app-region: no-drag;
 }
 
+.sidebar-container.side-right {
+    left: auto;
+    right: 0;
+    border-right: none;
+    border-left: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: -2px 0 24px rgba(0, 0, 0, 0.5);
+}
+
 body.fullscreen .sidebar-container {
     transform: translateX(-100%);
     opacity: 0;
     pointer-events: none;
+}
+
+body.fullscreen .sidebar-container.side-right {
+    transform: translateX(100%);
 }
 
 /* Scrollable list of apps */
@@ -97,6 +117,12 @@ body.fullscreen .sidebar-container {
 
 .sidebar-list > * {
     direction: ltr;
+}
+
+.sidebar-container.side-right .sidebar-list {
+    margin-left: 0;
+    margin-right: 1px;
+    direction: ltr; /* place vertical scrollbar on the outer right edge */
 }
 
 .sidebar-list.overflowing {
@@ -207,7 +233,7 @@ body.fullscreen .sidebar-container {
 .sidebar-item.open::after {
     content: '';
     position: absolute;
-    left: -4px;
+    left: -6px;
     top: 50%;
     width: 3px;
     height: 8px;
@@ -220,6 +246,11 @@ body.fullscreen .sidebar-container {
 
 .sidebar-item.open.active::after {
     opacity: 0;
+}
+
+.sidebar-container.side-right .sidebar-item.open::after {
+    left: auto;
+    right: -6px;
 }
 
 /* Sliding left-edge bar that glides smoothly to the active app */
@@ -251,6 +282,11 @@ body.fullscreen .sidebar-container {
 
 .active-indicator.no-transition {
     transition: none !important;
+}
+
+.sidebar-container.side-right .active-indicator {
+    left: auto;
+    right: 1px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -381,18 +417,26 @@ body.fullscreen .sidebar-container {
 }
 
 /* ------------------------------------------------------------------ */
-/* Sidebar footer: window drag handle + window controls                */
+/* Sidebar footer: side switch + drag handle + window controls         */
 /* ------------------------------------------------------------------ */
 .sidebar-footer {
     display: flex;
     align-items: stretch;
-    gap: 5px;
-    padding: 8px 6px 0 5px;
+    gap: 4px;
+    padding: 8px 5px 0 5px;
     margin-top: 2px;
     border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-/* Vertical grip to the left of window controls for dragging the window */
+.sidebar-footer-left {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+/* Vertical grip below side-switch arrow for dragging the window */
 .window-drag-handle {
     flex: 1;
     min-width: 16px;
@@ -405,7 +449,7 @@ body.fullscreen .sidebar-container {
     background-position: calc(50% - 2.5px) center, calc(50% + 2.5px) center;
     background-repeat: repeat-y;
     background-clip: content-box;
-    padding: 10px 0;
+    padding: 8px 0;
     -webkit-app-region: drag;
 }
 
@@ -417,7 +461,7 @@ body.fullscreen .sidebar-container {
 }
 
 .window-control-btn {
-    width: 28px;
+    width: 24px;
     height: 24px;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.05);
@@ -433,9 +477,29 @@ body.fullscreen .sidebar-container {
     -webkit-app-region: no-drag;
 }
 
+.sidebar-switch-btn {
+    width: 100%;
+    flex: none;
+}
+
+.sidebar-switch-btn svg {
+    width: 12px;
+    height: 12px;
+    transition: transform 0.24s var(--ease-out);
+}
+
+.sidebar-container.side-right .sidebar-switch-btn svg {
+    transform: rotate(180deg);
+}
+
 .window-control-btn:hover {
     background: rgba(255, 255, 255, 0.14);
     border-color: rgba(255, 255, 255, 0.25);
+}
+
+.window-control-btn.sidebar-switch-btn:hover {
+    background: rgba(147, 51, 234, 0.35);
+    border-color: rgba(147, 51, 234, 0.55);
 }
 
 .window-control-btn.minimize:hover {
@@ -526,6 +590,14 @@ body.fullscreen .sidebar-container {
     transition: opacity 0.3s ease;
 }
 
+body.sidebar-right .loading-indicator {
+    left: calc(50% - var(--sidebar-width) / 2);
+}
+
+body.fullscreen .loading-indicator {
+    left: 50%;
+}
+
 .loading-indicator.hidden {
     opacity: 0;
     pointer-events: none;
@@ -578,6 +650,11 @@ body.fullscreen .sidebar-container {
     background: rgba(0, 0, 0, 0.35);
     animation: menuFadeIn 0.15s ease-out;
     -webkit-app-region: no-drag;
+}
+
+body.sidebar-right .dialog-backdrop {
+    padding-left: 0;
+    padding-right: var(--sidebar-width);
 }
 
 .dialog-card {

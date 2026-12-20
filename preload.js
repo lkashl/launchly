@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('browserAPI', {
     onAppLoading: (callback) => ipcRenderer.on('app-loading', (event, appId, isLoading) => callback(appId, isLoading)),
     onAppFullscreenChange: (callback) => ipcRenderer.on('app-fullscreen-change', (event, isFullscreen) => callback(isFullscreen)),
     setWebviewVisible: (visible) => ipcRenderer.invoke('webview-set-visible', visible),
+    setSidebarSide: (side) => ipcRenderer.invoke('sidebar-side-change', side),
 });
 
 

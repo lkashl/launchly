@@ -96,5 +96,12 @@
         "name":  "Transmission",
         "id":  "transmission",
         "iconUrl":  "https://cdn.jsdelivr.net/gh/walkxcode/dashboard-icons/svg/transmission.svg"
+    },
+    {
+        "id":  "truenas",
+        "name":  "TrueNAS",
+        "url":  "http://truenas.local/",
+        "iconUrl":  "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/truenas.svg",
+        "themeColor":  "rgba(0, 149, 213, 0.9)"
     }
 ]

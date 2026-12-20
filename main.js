@@ -1,11 +1,18 @@
 const { app, BrowserWindow, ipcMain, session, screen } = require('electron');
 const { fadeSwitch } = require('./util/animate');
 const { IPCSubscriptions } = require('./util/ipcHandler');
-const { createView, updateViewBounds } = require('./util/view');
+const { createView, updateViewBounds, getChromeUserAgent } = require('./util/view');
 const sites = require('./sites');
 
 const path = require('path');
 const fs = require('fs');
+
+app.setName('App pad');
+if (process.platform === 'win32') {
+    app.setAppUserModelId('com.kash.apppad');
+}
+
+const APP_ICON_PATH = path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 
 // ---- Window state persistence (size, position, maximized) ----
 const DEFAULT_BOUNDS = { width: 1768, height: 820 };
@@ -60,6 +67,7 @@ let overlayWindow = null;
 let webviews = new Map();
 let currentWebviewId = null;
 let isFullscreen = false;
+let sidebarSide = 'left';
 let isQuitting = false;
 
 // Create context object to share state and functions across modules, latest passed to IPC handler and view functions
@@ -71,6 +79,8 @@ const context = {
     set currentWebviewId(value) { currentWebviewId = value; },
     get isFullscreen() { return isFullscreen; },
     set isFullscreen(value) { isFullscreen = value; },
+    get sidebarSide() { return sidebarSide; },
+    set sidebarSide(value) { sidebarSide = value === 'right' ? 'right' : 'left'; },
     createView: (url, siteId) => createView(url, siteId, mainWindow),
     animateAppSwitch: fadeSwitch
 };
@@ -80,6 +90,7 @@ function createWindow() {
     const saved = loadWindowState();
     const windowOptions = {
         ...saved.bounds,
+        icon: APP_ICON_PATH,
         resizable: true,
         maximizable: true,
         fullscreenable: true,
@@ -131,11 +142,11 @@ function createWindow() {
     }
 
     // Update view boundaries
-    mainWindow.on('resize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen));
+    mainWindow.on('resize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide));
 
-    mainWindow.on('maximize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen));
+    mainWindow.on('maximize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide));
 
-    mainWindow.on('unmaximize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen));
+    mainWindow.on('unmaximize', () => updateViewBounds(mainWindow, webviews, currentWebviewId, isFullscreen, sidebarSide));
 
     // Keyboard shortcuts for main window DevTools (only active when app window is focused)
     mainWindow.webContents.on('before-input-event', (event, input) => {
@@ -197,6 +208,8 @@ IPCSubscriptions(context)
 
 app.whenReady()
     .then(() => {
+        // Strip app/Electron tokens and reduce Chrome version globally before any views or popups open
+        app.userAgentFallback = getChromeUserAgent();
         // Deny all permission requests on the default session (used by the local UI)
         session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(false));
         session.defaultSession.setPermissionCheckHandler(() => false);

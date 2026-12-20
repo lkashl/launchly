@@ -8,7 +8,7 @@
 // - Config saves are serialised; the main process writes them atomically and validates them leniently.
 
 let sites = [];
-let config = { apps: [], lastApp: null };
+let config = { apps: [], lastApp: null, sidebarSide: 'left' };
 let openApps = new Set();
 let currentAppId = null;
 
@@ -30,9 +30,31 @@ activeIndicator.className = 'active-indicator';
 const footer = document.createElement('div');
 footer.className = 'sidebar-footer';
 
+const footerLeft = document.createElement('div');
+footerLeft.className = 'sidebar-footer-left';
+
+const switchBtn = document.createElement('button');
+switchBtn.className = 'window-control-btn sidebar-switch-btn';
+switchBtn.title = 'Move sidebar to right';
+switchBtn.setAttribute('aria-label', 'Move sidebar to right');
+const switchSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+switchSvg.setAttribute('viewBox', '0 0 16 16');
+switchSvg.setAttribute('fill', 'none');
+switchSvg.setAttribute('stroke', 'currentColor');
+switchSvg.setAttribute('stroke-width', '1.8');
+switchSvg.setAttribute('stroke-linecap', 'round');
+switchSvg.setAttribute('stroke-linejoin', 'round');
+const switchPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+switchPath.setAttribute('d', 'M3 8h10M9.5 4.5 13 8l-3.5 3.5');
+switchSvg.appendChild(switchPath);
+switchBtn.appendChild(switchSvg);
+switchBtn.addEventListener('click', () => toggleSidebarSide());
+
 const dragHandle = document.createElement('div');
 dragHandle.className = 'window-drag-handle';
 dragHandle.setAttribute('aria-label', 'Drag window');
+
+footerLeft.append(switchBtn, dragHandle);
 
 const controls = document.createElement('div');
 controls.className = 'window-controls';
@@ -49,8 +71,94 @@ controls.className = 'window-controls';
     controls.appendChild(btn);
 });
 
-footer.append(dragHandle, controls);
+footer.append(footerLeft, controls);
 sidebar.append(list, footer);
+
+// ---------------------------------------------------------------------------
+// Sidebar side switching (left <-> right)
+// ---------------------------------------------------------------------------
+let sidebarAnim = null;
+let sidebarAnimSeq = 0;
+
+function updateSwitchButtonLabels(side) {
+    const label = side === 'right' ? 'Move sidebar to left' : 'Move sidebar to right';
+    switchBtn.title = label;
+    switchBtn.setAttribute('aria-label', label);
+}
+
+function applySidebarSideImmediate(side) {
+    const isRight = side === 'right';
+    document.body.classList.toggle('sidebar-right', isRight);
+    sidebar.classList.toggle('side-right', isRight);
+    updateSwitchButtonLabels(side);
+}
+
+async function toggleSidebarSide() {
+    const prevSide = config.sidebarSide === 'right' ? 'right' : 'left';
+    const nextSide = prevSide === 'right' ? 'left' : 'right';
+    const seq = ++sidebarAnimSeq;
+
+    if (sidebarAnim) {
+        sidebarAnim.cancel();
+        sidebarAnim = null;
+    }
+
+    if (menuEl) await closeMenu();
+
+    config.sidebarSide = nextSide;
+    saveConfig();
+
+    // Update global layout class immediately so the background overlay glides in lockstep
+    // with the native WebContentsView horizontal glide (both 240ms, zero reflow).
+    document.body.classList.toggle('sidebar-right', nextSide === 'right');
+    updateSwitchButtonLabels(nextSide);
+    window.browserAPI.setSidebarSide(nextSide);
+
+    // Slide sidebar out on the old edge, swap anchor, then slide in on the new edge
+    const currentlyOnRight = sidebar.classList.contains('side-right');
+    const targetIsRight = nextSide === 'right';
+    const enterX = targetIsRight ? '100%' : '-100%';
+
+    if (currentlyOnRight !== targetIsRight) {
+        const exitX = currentlyOnRight ? '100%' : '-100%';
+        const outAnim = sidebar.animate(
+            [
+                { transform: 'translateX(0)', opacity: 1 },
+                { transform: `translateX(${exitX})`, opacity: 0 }
+            ],
+            { duration: 110, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+        );
+        sidebarAnim = outAnim;
+
+        try {
+            await outAnim.finished;
+        } catch {
+            return; // cancelled by a newer toggle
+        }
+        if (seq !== sidebarAnimSeq) return;
+
+        sidebar.classList.toggle('side-right', targetIsRight);
+        outAnim.cancel();
+    }
+
+    const inAnim = sidebar.animate(
+        [
+            { transform: `translateX(${enterX})`, opacity: 0 },
+            { transform: 'translateX(0)', opacity: 1 }
+        ],
+        { duration: 130, easing: 'cubic-bezier(0, 0, 0.2, 1)' }
+    );
+    sidebarAnim = inAnim;
+
+    try {
+        await inAnim.finished;
+    } catch {
+        return;
+    }
+    if (seq === sidebarAnimSeq) {
+        sidebarAnim = null;
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Config helpers & persistence
@@ -475,7 +583,11 @@ async function showMenu(rect, rows, plusIcon) {
         menu.appendChild(row);
     });
 
-    menu.style.left = `${rect.right + 10}px`;
+    if (config.sidebarSide === 'right') {
+        menu.style.right = `${window.innerWidth - rect.left + 10}px`;
+    } else {
+        menu.style.left = `${rect.right + 10}px`;
+    }
     menu.style.top = `${Math.max(8, rect.top)}px`;
     document.body.appendChild(menu);
     menuEl = menu;
@@ -635,8 +747,10 @@ async function initialize() {
     let changed = false;
     config = {
         apps: Array.isArray(saved && saved.apps) ? saved.apps.map(a => ({ id: a.id, slot: a.slot })) : [],
-        lastApp: (saved && saved.lastApp) || null
+        lastApp: (saved && saved.lastApp) || null,
+        sidebarSide: (saved && saved.sidebarSide === 'right') ? 'right' : 'left'
     };
+    applySidebarSideImmediate(config.sidebarSide);
 
     // Drop apps that no longer exist in sites.json
     const known = new Set(sites.map(s => s.id));
